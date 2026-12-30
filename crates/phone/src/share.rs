@@ -16,6 +16,7 @@ use adacik_core::event::{Event, EventSender};
 use adacik_core::phone::PhoneEvent;
 
 use crate::{crypto, http, net};
+use adacik_core::{say, sayf};
 
 /// Downloads at once; more are closed right away.
 const MAX_CONNS: usize = 8;
@@ -62,15 +63,15 @@ impl Share {
     /// `share:start`. Errors are the texts the reference shows.
     pub fn start(file: &str, tx: EventSender) -> Result<Share, String> {
         let path = PathBuf::from(file);
-        let meta = std::fs::metadata(&path).map_err(|_| "Dosya bulunamadı".to_string())?;
+        let meta = std::fs::metadata(&path).map_err(|_| say!("Dosya bulunamadı", "File not found").to_string())?;
         if meta.is_dir() {
-            return Err("Klasörler gönderilemez, bir dosya seç".into());
+            return Err(say!("Klasörler gönderilemez, bir dosya seç", "Folders cannot be sent, choose a file").into());
         }
         let local = std::env::var("ADACIK_PHONE_LOCAL").is_ok_and(|v| v == "1");
         let ip = if local { Some(Ipv4Addr::LOCALHOST) } else { net::lan_ip() };
-        let ip = ip.ok_or_else(|| "Yerel ağ bağlantısı bulunamadı".to_string())?;
-        let l = TcpListener::bind((ip, 0)).map_err(|e| format!("Sunucu açılamadı: {e}"))?;
-        let addr = l.local_addr().map_err(|e| format!("Sunucu açılamadı: {e}"))?;
+        let ip = ip.ok_or_else(|| say!("Yerel ağ bağlantısı bulunamadı", "No local network connection").to_string())?;
+        let l = TcpListener::bind((ip, 0)).map_err(|e| sayf!("Sunucu açılamadı: {e}", "The server could not start: {e}"))?;
+        let addr = l.local_addr().map_err(|e| sayf!("Sunucu açılamadı: {e}", "The server could not start: {e}"))?;
         let token = crypto::b64(&crypto::random_vec(9));
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let url = format!("http://{}:{}/{token}/{}", ip, addr.port(), uri_component(&name));
@@ -111,7 +112,7 @@ impl Share {
                     }
                 }
             })
-            .map_err(|e| format!("Sunucu açılamadı: {e}"))?;
+            .map_err(|e| sayf!("Sunucu açılamadı: {e}", "The server could not start: {e}"))?;
         Ok(Share { url, name, size: meta.len(), addr, stop })
     }
 }

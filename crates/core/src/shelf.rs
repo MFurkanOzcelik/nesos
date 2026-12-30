@@ -10,6 +10,7 @@ use serde_json::{Map, Value};
 
 use crate::event::Pixels;
 use crate::notif::{LocalStamp, day_number};
+use crate::{lang, say, sayf};
 
 /// The screenshot actions keep the newest this many (`.slice(0, 30)`); files dropped onto the
 /// shelf are not capped, as in the reference.
@@ -111,8 +112,8 @@ pub fn add_front(list: &mut Vec<Item>, path: &str, now: i64) {
 pub fn added_toast(n: usize) -> Option<String> {
     match n {
         0 => None,
-        1 => Some("Rafa eklendi".into()),
-        n => Some(format!("{n} dosya rafa eklendi")),
+        1 => Some(say!("Rafa eklendi", "Added to the shelf").into()),
+        n => Some(sayf!("{n} dosya rafa eklendi", "{n} files added to the shelf")),
     }
 }
 
@@ -158,18 +159,22 @@ pub fn fmt_size(b: u64) -> String {
     }
     let s = if v < 99.95 {
         let t = format!("{v:.1}");
-        t.strip_suffix(".0").map(str::to_string).unwrap_or(t).replace('.', ",")
+        t.strip_suffix(".0").map(str::to_string).unwrap_or(t).replace('.', lang::point().encode_utf8(&mut [0; 4]))
     } else {
         format!("{v:.0}")
     };
     format!("{s} {}", UNITS[u])
 }
 
+fn files(n: usize) -> String {
+    if n == 1 { say!("1 dosya", "1 file").into() } else { sayf!("{n} dosya", "{n} files") }
+}
+
 /// The line above the list: "3 dosya · 12,4 MB" (no size while none is known yet).
 pub fn summary(count: usize, total: Option<u64>) -> String {
     match total {
-        Some(t) => format!("{count} dosya · {}", fmt_size(t)),
-        None => format!("{count} dosya"),
+        Some(t) => format!("{} · {}", files(count), fmt_size(t)),
+        None => files(count),
     }
 }
 
@@ -178,7 +183,7 @@ pub fn summary(count: usize, total: Option<u64>) -> String {
 pub fn row_line(f: Option<&FileFacts>) -> String {
     let Some(f) = f else { return String::new() };
     if !f.exists {
-        return "Dosya bulunamadı".into();
+        return say!("Dosya bulunamadı", "File not found").into();
     }
     match (f.kind.is_empty(), f.dir) {
         (true, true) => String::new(),
@@ -224,19 +229,14 @@ pub fn fit(p: Pixels, max_w: u32, max_h: u32) -> Pixels {
     Pixels { w: tw as u32, h: th as u32, rgba: out }
 }
 
-const MONTHS: [&str; 12] = [
-    "Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim",
-    "Kasım", "Aralık",
-];
-
 /// A moment on the info panel, relative near today like the notifications page:
 /// "Bugün 14:05", "Dün 09:12", "2 Aralık 14:05" this year, "2 Aralık 2025" before.
 pub fn when(at: LocalStamp, today: LocalStamp) -> String {
     let diff = day_number(today.year, today.month, today.day) - day_number(at.year, at.month, at.day);
-    let month = MONTHS.get(at.month.wrapping_sub(1) as usize).unwrap_or(&"");
+    let month = lang::month(at.month as usize);
     match diff {
-        0 => format!("Bugün {:02}:{:02}", at.hour, at.minute),
-        1 => format!("Dün {:02}:{:02}", at.hour, at.minute),
+        0 => sayf!("Bugün {:02}:{:02}", "Today {:02}:{:02}", at.hour, at.minute),
+        1 => sayf!("Dün {:02}:{:02}", "Yesterday {:02}:{:02}", at.hour, at.minute),
         _ if at.year == today.year => format!("{} {month} {:02}:{:02}", at.day, at.hour, at.minute),
         _ => format!("{} {month} {}", at.day, at.year),
     }

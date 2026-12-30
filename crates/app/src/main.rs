@@ -46,6 +46,7 @@ fn main() -> Result<(), adacik_ui::PlatformError> {
     let mut shelf = Vec::new();
     let mut phone_store = None;
     let mut unreadable = false;
+    adacik_ui::set_language(&Settings::default());
     let (settings, save_path) = match settings::state_path() {
         None => {
             eprintln!("adacik: %APPDATA% is not set; starting with defaults, settings are not saved");
@@ -56,6 +57,8 @@ fn main() -> Result<(), adacik_ui::PlatformError> {
             // icons) stay in memory; the saver re-reads the rest when it writes, and icons are
             // read from the file when a page needs them.
             Ok(state) => {
+                // First: names made below are in the interface language already.
+                adacik_ui::set_language(&state.settings);
                 (notifs, notif_seen) = notif::from_state(&state.extra);
                 app_icon_keys = notif::icon_keys(&state.extra, "appIcons");
                 notif_icon_keys = notif::icon_keys(&state.extra, "notifIcons");

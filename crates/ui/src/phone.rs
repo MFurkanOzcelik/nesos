@@ -16,9 +16,9 @@ use adacik_core::sysmon::fmt_bytes;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::{Ctx, Island, PhDev, PhItem, PhoneLink, now_ms, with_ctx};
+use adacik_core::{lang, say, sayf};
 
 const AGO_REFRESH: Duration = Duration::from_secs(30);
-const MONTHS: [&str; 12] = ["Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara"];
 
 pub(crate) struct PhoneState {
     pub(crate) link: Option<adacik_phone::Phone>,
@@ -50,14 +50,14 @@ fn ago(t: i64) -> String {
     }
     let s = (now_ms() - t) / 1000;
     if s < 60 {
-        "az önce".into()
+        say!("az önce", "just now").into()
     } else if s < 3600 {
-        format!("{} dk önce", s / 60)
+        sayf!("{} dk önce", "{} min ago", s / 60)
     } else if s < 86_400 {
-        format!("{} sa önce", s / 3600)
+        sayf!("{} sa önce", "{} h ago", s / 3600)
     } else {
         let d = adacik_win::local_stamp(t);
-        format!("{} {}", d.day, MONTHS[(d.month.clamp(1, 12) - 1) as usize])
+        format!("{} {}", d.day, lang::month_short(d.month as usize))
     }
 }
 
@@ -153,11 +153,11 @@ impl Ctx {
         g.set_online(dv.online);
         g.set_status(
             (if dv.online {
-                "Bağlı · şifreli".to_string()
+                say!("Bağlı · şifreli", "Connected · encrypted").to_string()
             } else if dv.legacy {
-                "QR kodu yeniden okutmalı".into()
+                say!("QR kodu yeniden okutmalı", "Must scan the QR code again").into()
             } else {
-                format!("Uzakta · {}", ago(dv.last_seen))
+                sayf!("Uzakta · {}", "Away · {}", ago(dv.last_seen))
             })
             .into(),
         );
@@ -174,7 +174,7 @@ impl Ctx {
                     ItemKind::File { name, size, .. } => (true, name.clone(), format!(" · {}", fmt_bytes(*size))),
                     ItemKind::Text(t) => (false, t.replace(['\r', '\n'], " "), String::new()),
                 };
-                let meta = format!("{}{size} · {}", if i.incoming { "Telefondan" } else { "Telefona" }, ago(i.at));
+                let meta = format!("{}{size} · {}", if i.incoming { say!("Telefondan", "From the phone") } else { say!("Telefona", "To the phone") }, ago(i.at));
                 PhItem { id: i.id.as_str().into(), incoming: i.incoming, file, title: title.into(), meta: meta.into() }
             })
             .collect();
@@ -229,7 +229,7 @@ impl Ctx {
                 }
                 if let Some((_, name)) = fresh {
                     ui.global::<PhoneLink>().set_editing(false);
-                    self.toast(&format!("{name} bağlandı"));
+                    self.toast(&sayf!("{name} bağlandı", "{name} connected"));
                 }
                 self.phone_paint(&ui);
             }
@@ -239,11 +239,11 @@ impl Ctx {
                 {
                     return;
                 }
-                let body = if file { format!("{name} alındı · {}", fmt_bytes(size)) } else { text };
+                let body = if file { sayf!("{name} alındı · {}", "{name} received · {}", fmt_bytes(size)) } else { text };
                 let t = Toast {
-                    app: if from.is_empty() { "Telefon".into() } else { from },
+                    app: if from.is_empty() { say!("Telefon", "Phone").into() } else { from },
                     aid: String::new(),
-                    title: (if file { "Dosya alındı" } else { "Yeni mesaj" }).into(),
+                    title: (if file { say!("Dosya alındı", "File received") } else { say!("Yeni mesaj", "New message") }).into(),
                     body,
                 };
                 self.notify(t, None, "phone");
@@ -262,7 +262,7 @@ impl Ctx {
 
     fn ph_connect(&self) {
         let Some(link) = self.ph_link() else {
-            self.toast("Telefon bağlantısı başlatılamadı");
+            self.toast(say!("Telefon bağlantısı başlatılamadı", "The phone link could not start"));
             return;
         };
         if let Err(e) = link.start() {
@@ -302,7 +302,7 @@ impl Ctx {
             return;
         }
         self.own_clip_text(&url);
-        self.toast("Bağlantı kopyalandı");
+        self.toast(say!("Bağlantı kopyalandı", "Link copied"));
     }
 
     fn ph_pick_dev(&self, id: &str) {
@@ -324,7 +324,7 @@ impl Ctx {
             if let Some(nu) = nu {
                 self.ph.borrow_mut().sel = nu;
             }
-            self.toast("Geçmiş taşındı");
+            self.toast(say!("Geçmiş taşındı", "History moved"));
         }
         link.resolve_merge(yes);
     }
@@ -336,7 +336,7 @@ impl Ctx {
                 let g = ui.global::<PhoneLink>();
                 g.set_sent(g.get_sent() + 1);
             }
-            self.toast(&format!("{name} cihazına gönderildi"));
+            self.toast(&sayf!("{name} cihazına gönderildi", "Sent to {name}"));
         }
     }
 
@@ -344,9 +344,9 @@ impl Ctx {
         let (Some(link), Some((id, _))) = (self.ph_link(), self.ph_dev()) else { return };
         let t = adacik_win::clipboard_text(self.hwnd.get()).unwrap_or_default();
         if !t.trim().is_empty() && link.send_text(&t, &id) {
-            self.toast("Pano telefona gönderildi");
+            self.toast(say!("Pano telefona gönderildi", "Clipboard sent to the phone"));
         } else {
-            self.toast("Panoda metin yok");
+            self.toast(say!("Panoda metin yok", "No text on the clipboard"));
         }
     }
 
@@ -398,7 +398,7 @@ impl Ctx {
         if v != cur
             && let Some(n) = link.rename(&id, v)
         {
-            self.toast(&format!("Adı “{n}” oldu"));
+            self.toast(&sayf!("Adı “{n}” oldu", "Renamed to “{n}”"));
         }
     }
 
@@ -412,7 +412,7 @@ impl Ctx {
                 st.sel.clear();
             }
             link.remove_device(&id);
-            self.toast(&format!("{name} kaldırıldı"));
+            self.toast(&sayf!("{name} kaldırıldı", "{name} removed"));
         } else if let Some(ui) = self.ui.upgrade() {
             ui.global::<PhoneLink>().set_sure(true);
         }
@@ -431,7 +431,7 @@ impl Ctx {
         });
         if let Some(t) = text {
             self.own_clip_text(&t);
-            self.toast("Kopyalandı");
+            self.toast(say!("Kopyalandı", "Copied"));
         }
     }
 

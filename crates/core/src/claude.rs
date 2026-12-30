@@ -5,6 +5,7 @@
 //! are registered. Pure: no sockets, no files, no clock.
 
 use serde_json::{Map, Value, json};
+use crate::{say, sayf};
 
 /// Not a port another program is known for; Claude's settings name it, so it has to stay the same.
 pub const PORT: u16 = 8322;
@@ -180,9 +181,9 @@ pub fn message(body: &[u8]) -> Option<Msg> {
         },
         "Stop" => What::Done,
         "StopFailure" => What::Failed(match s("error") {
-            "rate_limit" => "limit doldu",
-            "authentication_failed" | "oauth_org_not_allowed" => "giriş gerekiyor",
-            _ => "hata verdi",
+            "rate_limit" => say!("limit doldu", "limit reached"),
+            "authentication_failed" | "oauth_org_not_allowed" => say!("giriş gerekiyor", "sign-in needed"),
+            _ => say!("hata verdi", "failed"),
         }),
         "Interrupt" => What::Stopped,
         "SessionEnd" => What::Ended,
@@ -194,16 +195,16 @@ pub fn message(body: &[u8]) -> Option<Msg> {
 fn ask(tool: &str, input: &Value) -> Ask {
     let s = |k: &str| input[k].as_str().unwrap_or("");
     let (title, text) = match tool {
-        "Bash" | "PowerShell" | "Monitor" if !s("command").is_empty() => ("Komut çalıştırmak istiyor".into(), s("command").to_string()),
-        "Write" => ("Dosya yazmak istiyor".into(), format!("{}\n\n{}", s("file_path"), s("content"))),
+        "Bash" | "PowerShell" | "Monitor" if !s("command").is_empty() => (say!("Komut çalıştırmak istiyor", "Wants to run a command").into(), s("command").to_string()),
+        "Write" => (say!("Dosya yazmak istiyor", "Wants to write a file").into(), format!("{}\n\n{}", s("file_path"), s("content"))),
         "Edit" => {
             let all = if input["replace_all"].as_bool() == Some(true) { " (hepsi)" } else { "" };
-            ("Dosya değiştirmek istiyor".into(), format!("{}{all}\n\n− {}\n\n+ {}", s("file_path"), s("old_string"), s("new_string")))
+            (say!("Dosya değiştirmek istiyor", "Wants to change a file").into(), format!("{}{all}\n\n− {}\n\n+ {}", s("file_path"), s("old_string"), s("new_string")))
         }
-        "Read" => ("Dosya okumak istiyor".into(), s("file_path").to_string()),
-        "WebFetch" => ("Web sayfası açmak istiyor".into(), s("url").to_string()),
-        "WebSearch" => ("Web’de aramak istiyor".into(), s("query").to_string()),
-        _ => (format!("{} kullanmak istiyor", plain(tool.rsplit("__").next().unwrap_or(tool), 40).0), String::new()),
+        "Read" => (say!("Dosya okumak istiyor", "Wants to read a file").into(), s("file_path").to_string()),
+        "WebFetch" => (say!("Web sayfası açmak istiyor", "Wants to open a web page").into(), s("url").to_string()),
+        "WebSearch" => (say!("Web’de aramak istiyor", "Wants to search the web").into(), s("query").to_string()),
+        _ => (sayf!("{} kullanmak istiyor", "Wants to use {}", plain(tool.rsplit("__").next().unwrap_or(tool), 40).0), String::new()),
     };
     // A tool with fields this does not know, or without the one it should have: everything it gets.
     let known: &[&str] = match tool {
@@ -258,7 +259,7 @@ pub enum News {
 
 /// The answer to `PermissionRequest`.
 pub fn answer(allow: bool) -> String {
-    decision(if allow { json!({"behavior": "allow"}) } else { json!({"behavior": "deny", "message": "Kullanıcı reddetti"}) })
+    decision(if allow { json!({"behavior": "allow"}) } else { json!({"behavior": "deny", "message": say!("Kullanıcı reddetti", "The user said no")}) })
 }
 
 fn decision(decision: Value) -> String {
@@ -482,9 +483,9 @@ impl Session {
     pub fn time(&self, now: i64) -> String {
         let s = (now - self.since).max(0) / 1000;
         match self.phase {
-            Phase::Done | Phase::Failed(_) if s < 60 => "az önce".into(),
-            Phase::Done | Phase::Failed(_) if s < 3600 => format!("{} dk önce", s / 60),
-            Phase::Done | Phase::Failed(_) => format!("{} sa önce", s / 3600),
+            Phase::Done | Phase::Failed(_) if s < 60 => say!("az önce", "just now").into(),
+            Phase::Done | Phase::Failed(_) if s < 3600 => sayf!("{} dk önce", "{} min ago", s / 60),
+            Phase::Done | Phase::Failed(_) => sayf!("{} sa önce", "{} h ago", s / 3600),
             _ if s < 3600 => format!("{}:{:02}", s / 60, s % 60),
             _ => format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60),
         }

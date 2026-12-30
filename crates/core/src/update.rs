@@ -7,6 +7,7 @@
 //! what electron-updater verifies. Prereleases are never offered (`allowPrerelease = false`).
 
 use serde_json::Value;
+use crate::{say, sayf};
 
 /// updater.js `state.status`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -40,13 +41,13 @@ impl UpdateState {
     /// app.js `updLabel`: the text of the update button in the settings header.
     pub fn label(&self) -> String {
         match self.status {
-            Status::Checking => "Denetleniyor…".into(),
-            Status::Downloading => format!("{} indiriliyor %{}", self.version, self.percent),
-            Status::Ready => format!("{} hazır · Şimdi kur", self.version),
-            Status::None => "Güncel · Denetle".into(),
-            Status::Error => "Denetlenemedi · Tekrar dene".into(),
-            Status::Dev => "Geliştirme sürümü".into(),
-            Status::Idle => "Güncellemeleri denetle".into(),
+            Status::Checking => say!("Denetleniyor…", "Checking…").into(),
+            Status::Downloading => sayf!("{} indiriliyor %{}", "Downloading {} {}%", self.version, self.percent),
+            Status::Ready => sayf!("{} hazır · Şimdi kur", "{} is ready · Install now", self.version),
+            Status::None => say!("Güncel · Denetle", "Up to date · Check").into(),
+            Status::Error => say!("Denetlenemedi · Tekrar dene", "Check failed · Try again").into(),
+            Status::Dev => say!("Geliştirme sürümü", "Development build").into(),
+            Status::Idle => say!("Güncellemeleri denetle", "Check for updates").into(),
         }
     }
 

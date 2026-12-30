@@ -1,6 +1,7 @@
 //! Quick launch shortcuts (app.js `vLaunch`, `QL_DEFAULT`, `qlName`): the `launch` key of the
 //! state file, `null` until the user changes the defaults.
 
+use crate::say;
 use serde_json::{Map, Value};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -21,44 +22,49 @@ fn item(name: &str, target: &str, glyph: Option<&str>, icon: Option<&str>) -> It
 /// `QL_DEFAULT`.
 pub fn defaults() -> Vec<Item> {
     vec![
-        item("Dosya Gezgini", "C:\\Windows\\explorer.exe", None, None),
-        item("İndirilenler", "%downloads%", Some("down"), None),
-        item("Ayarlar", "ms-settings:", None, Some("C:\\Windows\\ImmersiveControlPanel\\SystemSettings.exe")),
-        item("Görev Yöneticisi", "C:\\Windows\\System32\\Taskmgr.exe", None, None),
+        item(say!("Dosya Gezgini", "File Explorer"), "C:\\Windows\\explorer.exe", None, None),
+        item(say!("İndirilenler", "Downloads"), "%downloads%", Some("down"), None),
+        item(say!("Ayarlar", "Settings"), "ms-settings:", None, Some("C:\\Windows\\ImmersiveControlPanel\\SystemSettings.exe")),
+        item(say!("Görev Yöneticisi", "Task Manager"), "C:\\Windows\\System32\\Taskmgr.exe", None, None),
         item("Terminal", "wt.exe", None, Some("C:\\Windows\\System32\\cmd.exe")),
-        item("Not Defteri", "C:\\Windows\\System32\\notepad.exe", None, None),
+        item(say!("Not Defteri", "Notepad"), "C:\\Windows\\System32\\notepad.exe", None, None),
     ]
 }
 
+/// Gives the default shortcuts their name in the interface language, whichever one they were
+/// stored in (1.2 and older stored them in English, vLaunch `TRN`). A name the user gave stays.
+pub fn localize(list: &mut [Item]) {
+    let defs = defaults();
+    for it in list {
+        let name = match it.name.as_str() {
+            "Explorer" | "File Explorer" | "Dosya Gezgini" => say!("Dosya Gezgini", "File Explorer"),
+            "Downloads" | "İndirilenler" => say!("İndirilenler", "Downloads"),
+            "Settings" | "Ayarlar" => say!("Ayarlar", "Settings"),
+            "Task Manager" | "Görev Yöneticisi" => say!("Görev Yöneticisi", "Task Manager"),
+            "Notepad" | "Not Defteri" => say!("Not Defteri", "Notepad"),
+            _ => continue,
+        };
+        if defs.iter().any(|d| d.target == it.target) {
+            it.name = name.into();
+        }
+    }
+}
+
 /// The stored list; `None` while it is `null` (or not a list), when the page shows the defaults.
-/// Older versions stored the defaults with English names: those are translated (vLaunch `TRN`).
 pub fn from_state(extra: &Map<String, Value>) -> Option<Vec<Item>> {
     let Some(Value::Array(a)) = extra.get("launch") else { return None };
-    let defs = defaults();
-    Some(
-        a.iter()
-            .filter_map(|v| {
-                let o = v.as_object()?;
-                let s = |k| o.get(k).and_then(Value::as_str).map(str::to_string);
-                let target = s("target")?;
-                let mut name = s("name").unwrap_or_else(|| name_for(&target));
-                let tr = match name.as_str() {
-                    "Explorer" => Some("Dosya Gezgini"),
-                    "Downloads" => Some("İndirilenler"),
-                    "Settings" => Some("Ayarlar"),
-                    "Task Manager" => Some("Görev Yöneticisi"),
-                    "Notepad" => Some("Not Defteri"),
-                    _ => None,
-                };
-                if let Some(t) = tr
-                    && defs.iter().any(|d| d.target == target)
-                {
-                    name = t.into();
-                }
-                Some(Item { name, target, glyph: s("glyph"), icon: s("icon") })
-            })
-            .collect(),
-    )
+    let mut list: Vec<Item> = a
+        .iter()
+        .filter_map(|v| {
+            let o = v.as_object()?;
+            let s = |k| o.get(k).and_then(Value::as_str).map(str::to_string);
+            let target = s("target")?;
+            let name = s("name").unwrap_or_else(|| name_for(&target));
+            Some(Item { name, target, glyph: s("glyph"), icon: s("icon") })
+        })
+        .collect();
+    localize(&mut list);
+    Some(list)
 }
 
 pub fn to_value(list: &[Item]) -> Value {
@@ -144,7 +150,7 @@ pub fn name_for(t: &str) -> String {
         return if host.is_empty() { t.to_string() } else { host.to_string() };
     }
     if t.len() >= 12 && t[..12].eq_ignore_ascii_case("ms-settings:") {
-        return "Ayarlar".into();
+        return say!("Ayarlar", "Settings").into();
     }
     // A Start menu app until Windows reports its display name: the app part of the id
     // (`Claude_pzs8sxrjxfjjc!Claude` -> `Claude`).

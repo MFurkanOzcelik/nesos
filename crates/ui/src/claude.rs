@@ -16,6 +16,7 @@ use adacik_core::event::EventSender;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::{CLOSE_DELAY, Claude as Global, ClaudeChoice, ClaudeRow, Ctx, Island, now_ms, with_ctx};
+use adacik_core::say;
 
 /// How long a finished session is named.
 const TOLD: Duration = Duration::from_secs(5);
@@ -82,7 +83,7 @@ fn mark(p: &Phase) -> i32 {
 impl Ctx {
     pub(crate) fn on_claude(self: &Rc<Self>, n: News) {
         if n == News::Down {
-            return self.toast("Claude durumu: 8322 numaralı bağlantı noktası dolu");
+            return self.toast(say!("Claude durumu: 8322 numaralı bağlantı noktası dolu", "Claude status: port 8322 is in use"));
         }
         {
             let mut st = self.claude.borrow_mut();
@@ -112,8 +113,8 @@ impl Ctx {
         let st = &mut *guard;
         let face = st.list.face();
         let look = match (&face, &st.told) {
-            (Face::Ask, _) => Some((1, "İzin bekliyor".to_string())),
-            (Face::Question, _) => Some((1, "Sorusu var".into())),
+            (Face::Ask, _) => Some((1, say!("İzin bekliyor", "Needs permission").to_string())),
+            (Face::Question, _) => Some((1, say!("Sorusu var", "Has a question").into())),
             (_, Some(s)) => Some(match s.phase {
                 Phase::Failed(why) => (3, format!("{}: {why}", s.name)),
                 _ => (2, s.name.clone()),
@@ -308,7 +309,7 @@ impl Ctx {
             }
         };
         if missing {
-            return self.toast("Önce bir seçenek seç ya da yanıt yaz");
+            return self.toast(say!("Önce bir seçenek seç ya da yanıt yaz", "Pick a choice or write an answer first"));
         }
         self.claude_sync();
     }
@@ -371,7 +372,7 @@ impl Ctx {
         if let Some(l) = &link {
             adacik_win::launch(l);
         } else if !shown {
-            self.toast("Claude’un penceresi bulunamadı");
+            self.toast(say!("Claude’un penceresi bulunamadı", "Claude’s window was not found"));
             return false;
         }
         true
@@ -429,7 +430,7 @@ impl Ctx {
         };
         self.claude_sync();
         match r {
-            Ok(true) => self.toast("Claude’un bir sonraki işinden itibaren görünür"),
+            Ok(true) => self.toast(say!("Claude’un bir sonraki işinden itibaren görünür", "Shows from Claude’s next task on")),
             Ok(false) => {}
             Err(e) => self.toast(e),
         }
@@ -479,8 +480,8 @@ fn fill(st: &mut ClaudeState) {
             mark: mark(&s.phase),
             name: s.name.as_str().into(),
             info: match s.phase {
-                Phase::Ask(..) => "izin bekliyor".into(),
-                Phase::Question(..) => "sorusu var".into(),
+                Phase::Ask(..) => say!("izin bekliyor", "needs permission").into(),
+                Phase::Question(..) => say!("sorusu var", "has a question").into(),
                 Phase::Failed(why) => why.into(),
                 _ => SharedString::from(s.time(now)),
             },

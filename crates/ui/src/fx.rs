@@ -13,10 +13,14 @@ use adacik_tools::fx::{FxOutcome, Rates, fx_eval, fx_money};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::{Ctx, Fx, FxPop, Island, now_ms};
+use adacik_core::{lang, say};
 
 /// vFx `POP`: the pairs under the field.
-const POP: [(&str, &str); 5] = [("USD", "TRY"), ("EUR", "TRY"), ("GBP", "TRY"), ("EUR", "USD"), ("TRY", "USD")];
-const MONTHS: [&str; 12] = ["Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara"];
+fn pop() -> Vec<(&'static str, String)> {
+    let home = lang::home_money();
+    // The first two pairs of these that are not the home money, then the pair of the two.
+    ["USD", "EUR", "GBP"].into_iter().filter(|a| *a != home).map(|a| (a, home.clone())).chain([("EUR", "USD".into())]).collect()
+}
 
 pub(crate) struct FxState {
     cache: Option<FxCache>,
@@ -137,7 +141,7 @@ impl Ctx {
                 }
                 // The stored table, marked "(çevrimdışı)"; without one, the error.
                 None if f.cache.is_some() => f.take_cache(true),
-                None => f.err = rates::ERR_TEXT.into(),
+                None => f.err = rates::err_text().into(),
             }
         }
         self.smart_rates();
@@ -157,15 +161,15 @@ impl Ctx {
             return f.err.clone();
         }
         if f.updated == 0 {
-            return "Kurlar yükleniyor…".into();
+            return say!("Kurlar yükleniyor…", "Loading rates…").into();
         }
         let (d, today) = (adacik_win::local_stamp(f.updated), adacik_win::local_stamp(now_ms()));
         let when = if (d.year, d.month, d.day) == (today.year, today.month, today.day) {
-            "bugün".to_string()
+            say!("bugün", "today").to_string()
         } else {
-            format!("{} {}", d.day, MONTHS[(d.month.clamp(1, 12) - 1) as usize])
+            format!("{} {}", d.day, lang::month_short(d.month as usize))
         };
-        format!("ExchangeRate-API · {when}{}", if f.stale { " (çevrimdışı)" } else { "" })
+        format!("ExchangeRate-API · {when}{}", if f.stale { say!(" (çevrimdışı)", " (offline)") } else { "" })
     }
 
     /// vFx `paint()`.
@@ -197,13 +201,13 @@ impl Ctx {
     fn fx_pop(&self) {
         let Some(ui) = self.ui.upgrade() else { return };
         let rows: Vec<FxPop> = match &self.fx.borrow().table {
-            Some(t) => POP
-                .iter()
+            Some(t) => pop()
+                .into_iter()
                 .map(|(a, b)| {
                     let rate = |k: &str| t.get(k).copied().unwrap_or(f64::NAN);
                     FxPop {
                         label: format!("1 {a}").into(),
-                        value: fx_money(rate(b) / rate(a), b).into(),
+                        value: fx_money(rate(&b) / rate(a), &b).into(),
                         q: format!("1 {} to {}", a.to_lowercase(), b.to_lowercase()).into(),
                     }
                 })
@@ -225,14 +229,14 @@ impl Ctx {
     fn fx_enter_key(&self) {
         let Some((_, raw)) = self.fx.borrow().last.clone() else { return };
         self.fx_clipboard(&fixed2(raw));
-        self.toast("Kopyalandı");
+        self.toast(say!("Kopyalandı", "Copied"));
     }
 
     /// The copy button: the result as shown.
     fn fx_copy(&self) {
         let Some((text, _)) = self.fx.borrow().last.clone() else { return };
         self.fx_clipboard(&text);
-        self.toast("Kopyalandı");
+        self.toast(say!("Kopyalandı", "Copied"));
     }
 }
 

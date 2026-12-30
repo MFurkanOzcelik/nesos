@@ -12,6 +12,7 @@ use slint::ComponentHandle;
 
 use crate::shot::{ActTarget, Tint};
 use crate::{Act, Ctx, Live};
+use adacik_core::{say, sayf};
 
 /// Banner icons (the same strings as the `Ic8` global; cam / mic only appear here).
 mod icon {
@@ -97,10 +98,10 @@ impl Ctx {
         self.paint_live();
         match news {
             Some((true, names)) => {
-                self.banner(icon::CAM, Tint::Ok, "Kamera kullanılıyor", &names, ActTarget::None, activity::PRIV_BANNER_MS)
+                self.banner(icon::CAM, Tint::Ok, say!("Kamera kullanılıyor", "Camera in use"), &names, ActTarget::None, activity::PRIV_BANNER_MS)
             }
             Some((false, names)) => {
-                self.banner(icon::MIC, Tint::Warn, "Mikrofon kullanılıyor", &names, ActTarget::None, activity::PRIV_BANNER_MS)
+                self.banner(icon::MIC, Tint::Warn, say!("Mikrofon kullanılıyor", "Microphone in use"), &names, ActTarget::None, activity::PRIV_BANNER_MS)
             }
             None => {}
         }
@@ -149,14 +150,14 @@ impl Ctx {
             None => return,
             Some(HeadsetBanner::Connected { name, bat }) => (
                 name,
-                if bat >= 0 { format!("Bağlandı · pil %{bat}") } else { "Bağlandı".into() },
+                if bat >= 0 { sayf!("Bağlandı · pil %{bat}", "Connected · battery {bat}%") } else { say!("Bağlandı", "Connected").into() },
                 Tint::Plain,
                 bat,
                 activity::BT_ON_MS,
             ),
-            Some(HeadsetBanner::Gone { name }) => (name, "Bağlantı kesildi".into(), Tint::Plain, -1, activity::BT_OFF_MS),
+            Some(HeadsetBanner::Gone { name }) => (name, say!("Bağlantı kesildi", "Disconnected").into(), Tint::Plain, -1, activity::BT_OFF_MS),
             Some(HeadsetBanner::Low { name, bat }) => {
-                (name, format!("Pil azaldı · %{bat}"), Tint::Err, bat, activity::BT_LOW_MS)
+                (name, sayf!("Pil azaldı · %{bat}", "Battery low · {bat}%"), Tint::Err, bat, activity::BT_LOW_MS)
             }
         };
         self.banner(icon::HEADPHONES, tint, &title, &sub, ActTarget::None, ms);
@@ -178,7 +179,7 @@ impl Ctx {
 
     /// The closed island's pieces that follow these reports: the dot, the headset in the info
     /// pill, the transfers on the act pill, and the island's size and mode.
-    fn paint_live(&self) {
+    pub(crate) fn paint_live(&self) {
         let Some(ui) = self.ui.upgrade() else { return };
         let lv = self.live.borrow();
         let l = ui.global::<Live>();
@@ -193,7 +194,7 @@ impl Ctx {
                 l.set_bt_bat(*bat);
                 l.set_bt_low(lv.headset.low_now());
                 l.set_bt_tip(
-                    if *bat >= 0 { format!("{name} · pil %{bat}") } else { name.clone() }.into(),
+                    if *bat >= 0 { sayf!("{name} · pil %{bat}", "{name} · battery {bat}%") } else { name.clone() }.into(),
                 );
             }
             None => l.set_bt(false),

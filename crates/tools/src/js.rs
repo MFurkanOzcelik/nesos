@@ -140,17 +140,32 @@ pub(crate) fn fixed_half_up(x: f64, frac: usize) -> (String, String) {
     (digits_to_string(a), digits_to_string(b))
 }
 
-/// Group integer digits with `.` (tr-TR; minimum grouping digits is 1, so "1.000").
+/// Group integer digits with `.` (tr-TR; minimum grouping digits is 1, so "1.000"), or with `,`
+/// in English.
 pub(crate) fn group_tr(int: &str) -> String {
     let n = int.len();
     let mut out = String::with_capacity(n + n / 3);
     for (i, c) in int.chars().enumerate() {
         if i > 0 && (n - i) % 3 == 0 {
-            out.push('.');
+            out.push(if adacik_core::lang::english() { ',' } else { '.' });
         }
         out.push(c);
     }
     out
+}
+
+/// A line typed while the interface is English, with its number marks the Turkish way round
+/// ("1,234.5" -> "1.234,5"): the readers below know only those.
+pub(crate) fn marks(s: &str) -> std::borrow::Cow<'_, str> {
+    if !adacik_core::lang::english() {
+        return s.into();
+    }
+    let c: Vec<char> = s.chars().collect();
+    let swap = |(i, x): (usize, &char)| match x {
+        '.' | ',' if c.get(i + 1).is_some_and(char::is_ascii_digit) => if *x == '.' { ',' } else { '.' },
+        x => *x,
+    };
+    c.iter().enumerate().map(swap).collect::<String>().into()
 }
 
 /// JS `String(number)`.

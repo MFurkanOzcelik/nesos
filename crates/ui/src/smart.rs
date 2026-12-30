@@ -17,6 +17,7 @@ use slint::ComponentHandle;
 
 use crate::shot::{ActTarget, Tint, icon};
 use crate::{Ctx, Island, Smart, now_ms, with_ctx};
+use adacik_core::{lang, say};
 
 /// A price waits this long for the rates; later nobody remembers copying it.
 const WAIT: Duration = Duration::from_secs(6);
@@ -34,23 +35,25 @@ pub(crate) struct SmartState {
 
 fn lang(l: &str) -> &'static str {
     match l {
-        "en" => "İngilizce metin",
-        "de" => "Almanca metin",
-        "fr" => "Fransızca metin",
-        "es" => "İspanyolca metin",
-        "ru" => "Rusça metin",
-        "ar" => "Arapça metin",
-        "el" => "Yunanca metin",
-        "ko" => "Korece metin",
-        "ja" => "Japonca metin",
-        "zh" => "Çince metin",
-        _ => "Yabancı metin",
+        "en" => say!("İngilizce metin", "English text"),
+        "de" => say!("Almanca metin", "German text"),
+        "fr" => say!("Fransızca metin", "French text"),
+        "es" => say!("İspanyolca metin", "Spanish text"),
+        "ru" => say!("Rusça metin", "Russian text"),
+        "ar" => say!("Arapça metin", "Arabic text"),
+        "el" => say!("Yunanca metin", "Greek text"),
+        "ko" => say!("Korece metin", "Korean text"),
+        "ja" => say!("Japonca metin", "Japanese text"),
+        "zh" => say!("Çince metin", "Chinese text"),
+        _ => say!("Yabancı metin", "Foreign text"),
     }
 }
 
-fn lira(c: &FxCache, v: f64, code: &str) -> Option<String> {
+/// The price in the user's own money.
+fn at_home(c: &FxCache, v: f64, code: &str) -> Option<String> {
     let rate = |k: &str| c.rates.iter().find(|r| r.0 == k).map(|r| r.1).filter(|r| *r > 0.0);
-    Some(fx_money(v * rate("TRY")? / rate(code)?, "TRY"))
+    let home = lang::home_money();
+    Some(fx_money(v * rate(&home)? / rate(code)?, &home))
 }
 
 impl Ctx {
@@ -71,25 +74,25 @@ impl Ctx {
             }
             Offer::Date(ref e) => {
                 let (y, m, d) = civil_from_days(e.day);
-                let mut s = format!("{d} {}", crate::cal::MONTHS_SHORT[(m - 1) as usize]);
+                let mut s = format!("{d} {}", lang::month_short(m as usize));
                 if e.day - today > 300 {
                     s += &format!(" {y}");
                 }
                 if e.t.contains(':') {
                     s += &format!(", {}", e.t);
                 }
-                let label = if e.text.is_empty() { "Takvimde aç" } else { "Takvime ekle" };
+                let label = if e.text.is_empty() { say!("Takvimde aç", "Open in calendar") } else { say!("Takvime ekle", "Add to calendar") };
                 self.smart_show(offer, "", &s, icon::CALENDAR, label);
             }
             Offer::Link(ref url) => {
                 let place = adacik_core::remind::place(url);
-                self.smart_show(offer, "", &place, icon::LINK, "Sonra hatırlat");
+                self.smart_show(offer, "", &place, icon::LINK, say!("Sonra hatırlat", "Remind later"));
             }
             Offer::Color(_, ref other) => {
                 let other = other.clone();
-                self.smart_show(offer, &other, &other, "", "Kopyala");
+                self.smart_show(offer, &other, &other, "", say!("Kopyala", "Copy"));
             }
-            Offer::Foreign(l) => self.smart_show(offer, text, lang(l), icon::TRANSLATE, "Çevir"),
+            Offer::Foreign(l) => self.smart_show(offer, text, lang(l), icon::TRANSLATE, say!("Çevir", "Translate")),
         }
         true
     }
@@ -100,9 +103,9 @@ impl Ctx {
         if at.elapsed() > WAIT || self.open.get() || self.dnd_on() {
             return;
         }
-        let sum = self.fx_cache(|c| (now_ms() - c.fetched_at < OLD_MS).then(|| lira(c, v, &code)).flatten()).flatten();
+        let sum = self.fx_cache(|c| (now_ms() - c.fetched_at < OLD_MS).then(|| at_home(c, v, &code)).flatten()).flatten();
         match sum {
-            Some(s) => self.smart_show(Offer::Money(v, code), &s, &format!("{text} = {s}"), icon::MONEY, "Kopyala"),
+            Some(s) => self.smart_show(Offer::Money(v, code), &s, &format!("{text} = {s}"), icon::MONEY, say!("Kopyala", "Copy")),
             None => self.copy_note(None, adacik_core::clips::js_len(&text)),
         }
     }
@@ -169,7 +172,7 @@ impl Ctx {
         match offer {
             Offer::Money(..) | Offer::Color(..) => {
                 self.own_clip_text(&value);
-                self.banner(icon::CHECK, Tint::Ok, "Kopyalandı", &value, ActTarget::None, 1800);
+                self.banner(icon::CHECK, Tint::Ok, say!("Kopyalandı", "Copied"), &value, ActTarget::None, 1800);
             }
             Offer::Date(e) if e.text.is_empty() => {
                 self.cal_open_day(&ui, e.day, &e.t);
@@ -181,9 +184,9 @@ impl Ctx {
                 self.banner(
                     icon::CHECK,
                     Tint::Ok,
-                    "Takvime eklendi",
+                    say!("Takvime eklendi", "Added to the calendar"),
                     &text,
-                    ActTarget::Page("calendar", "Takvim"),
+                    ActTarget::Page("calendar", say!("Takvim", "Calendar")),
                     2800,
                 );
             }
@@ -228,8 +231,8 @@ mod tests {
             rates: vec![("USD".into(), 1.0), ("TRY".into(), 40.0), ("EUR".into(), 0.8)],
             ..Default::default()
         };
-        assert_eq!(lira(&c, 49.0, "USD"), Some(fx_money(1960.0, "TRY")));
-        assert_eq!(lira(&c, 10.0, "EUR"), Some(fx_money(500.0, "TRY")));
-        assert_eq!(lira(&c, 10.0, "XXX"), None);
+        assert_eq!(at_home(&c, 49.0, "USD"), Some(fx_money(1960.0, "TRY")));
+        assert_eq!(at_home(&c, 10.0, "EUR"), Some(fx_money(500.0, "TRY")));
+        assert_eq!(at_home(&c, 10.0, "XXX"), None);
     }
 }

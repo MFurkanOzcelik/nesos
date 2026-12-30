@@ -19,6 +19,8 @@
 //! ping Electron sent; phones and Wi-Fi routers drop idle connections, and a failed ping is how a
 //! vanished phone is noticed). Secrets (pairing secret, device keys, tokens) are never logged.
 
+use adacik_core::{say, sayf};
+
 mod crypto;
 mod http;
 mod net;
@@ -68,6 +70,7 @@ fn now_ms() -> i64 {
 }
 
 /// The page and its scripts hold no data: anyone may load them.
+/// Its texts are `{{Turkish|English}}`, see [`page`].
 const PAGE: &str = include_str!("../assets/page.html");
 /// phone-page.js, unchanged.
 const PAGE_JS: &str = include_str!("../assets/p.js");
@@ -211,7 +214,7 @@ impl Phone {
     /// page saved to the home screen keeps working), else on any port.
     pub fn start(&self) -> Result<(), String> {
         let ip = if self.inner.local { Some(Ipv4Addr::LOCALHOST) } else { net::lan_ip() };
-        let Some(ip) = ip else { return Err("Yerel ağ bağlantısı bulunamadı".into()) };
+        let Some(ip) = ip else { return Err(say!("Yerel ağ bağlantısı bulunamadı", "No local network connection").into()) };
         let mut st = self.inner.lock();
         if st.server.is_some() {
             return Ok(());
@@ -243,7 +246,7 @@ impl Phone {
     fn start_on(&self, st: &mut St, ip: Ipv4Addr) -> Result<(), String> {
         let l = TcpListener::bind((ip, st.store.port))
             .or_else(|_| TcpListener::bind((ip, 0)))
-            .map_err(|e| format!("Sunucu açılamadı: {e}"))?;
+            .map_err(|e| sayf!("Sunucu açılamadı: {e}", "The server could not start: {e}"))?;
         let addr = l.local_addr().map_err(|e| e.to_string())?;
         let stop = Arc::new(AtomicBool::new(false));
         let inner = self.inner.clone();
@@ -536,6 +539,21 @@ fn accept_loop(inner: Arc<Inner>, l: &TcpListener, stop: Arc<AtomicBool>) {
 
 const TEXT: &str = "text/plain";
 
+/// The page in the island's language; its script follows the `lang` it finds there.
+fn page() -> String {
+    let mut parts = PAGE.split("{{");
+    let mut out = parts.next().unwrap_or_default().to_string();
+    for p in parts {
+        if let Some((pair, rest)) = p.split_once("}}")
+            && let Some((tr, en)) = pair.split_once('|')
+        {
+            out += if adacik_core::lang::english() { en } else { tr };
+            out += rest;
+        }
+    }
+    out
+}
+
 fn handle(inner: &Arc<Inner>, mut s: TcpStream) -> io::Result<()> {
     s.set_read_timeout(Some(IO_TIMEOUT))?;
     s.set_write_timeout(Some(IO_TIMEOUT))?;
@@ -546,7 +564,7 @@ fn handle(inner: &Arc<Inner>, mut s: TcpStream) -> io::Result<()> {
     match route.as_str() {
         "/favicon.ico" => return http::status(&mut s, 204),
         "/manifest.json" => return http::send(&mut s, 200, "application/manifest+json", MANIFEST.as_bytes(), ""),
-        "/" => return http::send(&mut s, 200, "text/html; charset=utf-8", PAGE.as_bytes(), CSP),
+        "/" => return http::send(&mut s, 200, "text/html; charset=utf-8", page().as_bytes(), CSP),
         // lets the phone allow for a wrong clock
         "/time" => return http::send(&mut s, 200, TEXT, now_ms().to_string().as_bytes(), ""),
         "/p.js" => return http::send(&mut s, 200, "text/javascript; charset=utf-8", PAGE_JS.as_bytes(), ""),

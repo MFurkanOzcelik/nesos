@@ -31,6 +31,7 @@
 use std::collections::HashSet;
 
 use crate::js::{js_number, trim};
+use adacik_core::say;
 
 /// calsync.js `DAY`.
 pub const DAY: i64 = 86_400_000;
@@ -678,7 +679,7 @@ pub fn expand_ics(text: &str, from: i64, to: i64, src: &str, off_min: i32) -> Ve
             };
             out.push(CalEvent {
                 id: format!("{base}@{t}"),
-                title: ev.title.clone().filter(|t| !t.is_empty()).unwrap_or_else(|| "(Başlıksız)".into()),
+                title: ev.title.clone().filter(|t| !t.is_empty()).unwrap_or_else(|| say!("(Başlıksız)", "(No title)").into()),
                 start: t,
                 end: t + len,
                 all_day: ev.start.is_some_and(|s| s.all_day),
@@ -726,7 +727,7 @@ pub fn check_ics_body(text: &str) -> Result<(), String> {
     if text.to_ascii_lowercase().contains("begin:vcalendar") {
         Ok(())
     } else {
-        Err("Bu bağlantı bir takvim (ICS) dosyası döndürmedi".into())
+        Err(say!("Bu bağlantı bir takvim (ICS) dosyası döndürmedi", "This link did not return a calendar (ICS) file").into())
     }
 }
 
@@ -738,7 +739,7 @@ pub fn sync_window(now: i64) -> (i64, i64) {
 /// calsync.js `readWindows` row mapping: `start` already parsed (`Date.parse`), `min` = duration in
 /// minutes (`x.min || 0`), empty title -> `(Başlıksız)` (the id keeps the raw title).
 pub fn windows_event(start: i64, title: &str, min: i64, all_day: bool, loc: &str, cal: Option<&str>) -> CalEvent {
-    let title_out = if title.is_empty() { "(Başlıksız)" } else { title };
+    let title_out = if title.is_empty() { say!("(Başlıksız)", "(No title)") } else { title };
     CalEvent {
         id: format!("win@{start}@{title}"),
         title: title_out.to_string(),

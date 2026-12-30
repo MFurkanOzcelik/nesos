@@ -55,7 +55,7 @@ Kurulum dosyası imzalı değil. Windows SmartScreen uyarırsa **Ek bilgi → Yi
 
 Adacık kullanıyorsan Nesos'u kur, eski sürümü kaldırmayı sorarsa **Evet** de. Ayarların ve notların kalır. Yeni sürümler arka planda iner; bunu Ayarlar'dan kapatabilirsin.
 
-Windows 11'de geliştirildi ve denendi. Windows 10'da denenmedi. Arayüz Türkçe.
+Windows 11'de geliştirildi ve denendi. Windows 10'da denenmedi. Arayüz Türkçe ve İngilizce.
 
 ## Gizlilik
 

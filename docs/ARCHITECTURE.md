@@ -337,6 +337,20 @@ sistemin yazı tipine (Segoe UI) düşer. Arayüz 400/500/600 kullanır.
     `ui.keepUntil`), üzerine gelince aç, her zaman göster, hava durumu kartı, her zaman üstte, çalan
     şarkıyı göster, senkron sözler, tam ekranda gizle, bildirimleri göster, Windows rahatsız etme
     izleme, ses göstergesi, medyayı sağa sabitle, zamanlayıcıyı adada göster, düzeni sıfırla, çıkış.
+  - **Dil** (Electron'da yok): `language` = `system` / `tr` / `en` (`core::lang`; varsayılan `system`: Windows
+    Türkçeyse Türkçe, değilse İngilizce). Çeviri tablosu ve yeni bağımlılık yok, iki metin yan yana yazılır:
+    Rust'ta `say!("Bugün", "Today")` ve `sayf!`, arayüzde `Lang.en ? "Today" : "Bugün"`. Biri eksikse kod
+    derlenmez. Dil değişince arayüz kendiliğinden, Rust'ın yazdığı ana ekran kutuları
+    `Ctx::language_changed` ile yenilenir; sayfalar açılırken yazıldığı için ek iş yoktur.
+    - Dosyadaki değerler dile bağlı değildir ("Tüm gün" her dilde öyle saklanır, yalnız gösterimi değişir).
+      Metinle karşılaştırma yapılmaz; ekranda görünen yazıya bakan bir koşul öteki dilde bozulur.
+    - İngilizcede sayılar "1,234.5" yazılır ve öyle okunur (`js::marks` satırı okuyucuların bildiği biçime
+      çevirir); para, Windows bölgesinin para birimine çevrilir (`lang::home_money`, Türkçede hep TRY).
+    - İngilizce yazılan tarih ve süreler ("tomorrow 3 pm", "in half an hour") `core::english` ile Türkçe
+      okuyucunun sözcüklerine çevrilir; kararı yine `core::when` verir. Bu yüzden Türkçe yazmak İngilizce
+      arayüzde de çalışır. İngilizce sözcükler Türkçe arayüzde okunmaz.
+    - Telefon sayfası adanın dilinde sunulur (`{{Türkçe|English}}`, `phone::page`; betik `lang` özniteliğine
+      bakar). Kurulum penceresi Windows'un diline uyar.
   - **Boyut** (Electron'da yok): `islandSize` = `small` / `normal` / `large` / `larger` (%88 / 100 / 114 / 130,
     `smooth::SIZES`; varsayılan `normal`), Windows ölçeğinin üstüne çarpan (`ui::smooth::size`). Görünüm
     Smooth'tan alınıyorsa Smooth'un boyutu geçerlidir ve satır onu gösterir; satırdan seçim yapmak, tema ve

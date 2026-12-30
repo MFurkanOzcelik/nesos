@@ -29,6 +29,7 @@ use crate::{
     Calc, CalcEdit, CalcRow, Colors, Ctx, Island, Keyb, LapRow, Qr, Swatch, TextTool, Theme, Tmr,
     now_ms, with_ctx,
 };
+use adacik_core::{say, sayf};
 
 /// A timer wake-up lands this long after the second boundary, so a shot firing a hair early
 /// (timer resolution ~15.6 ms) still reads the new second.
@@ -338,7 +339,7 @@ impl Ctx {
             }
             Ok(None) => text.into(),
             Err(_) => {
-                g.set_result("Hata".into());
+                g.set_result(say!("Hata", "Error").into());
                 g.set_ok(false);
                 text.into()
             }
@@ -391,7 +392,7 @@ impl Ctx {
     fn text_copy(&self) {
         let out = self.tl.borrow().text_out.clone();
         self.clipboard_put(&out);
-        self.toast("Kopyalandı");
+        self.toast(say!("Kopyalandı", "Copied"));
     }
 
     // ---------- colours (vColor, doPick) ----------
@@ -417,7 +418,7 @@ impl Ctx {
     fn color_copy(&self, i: i32) {
         let Some(c) = self.tl.borrow().colors.get(i as usize).cloned() else { return };
         self.clipboard_put(&c);
-        self.toast("Kopyalandı");
+        self.toast(say!("Kopyalandı", "Copied"));
     }
 
     fn start_pick(&self) {
@@ -459,7 +460,7 @@ impl Ctx {
             let v: Vec<Value> = self.tl.borrow().colors.iter().map(|c| Value::from(c.as_str())).collect();
             self.save(Patch::Set { key: "colors".into(), value: Value::Array(v) });
             self.clipboard_put(&hex);
-            self.toast(&format!("{hex} kopyalandı"));
+            self.toast(&sayf!("{hex} kopyalandı", "{hex} copied"));
             if self.ui_handle().is_some_and(|ui| ui.get_view() == "pick") {
                 self.paint_colors();
             }
@@ -577,7 +578,7 @@ impl Ctx {
         g.set_kind(kind);
         let time = if kind > 2 {
             // without the hundredths
-            timer::fmt_sw(sw.time(now)).split(',').next().unwrap_or_default().to_string()
+            timer::fmt_sw(sw.time(now)).split([',', '.']).next().unwrap_or_default().to_string()
         } else {
             // two digits for the minutes: the bubble keeps its width
             format!("{:0>5}", timer::fmt_t(t.left))
@@ -587,15 +588,15 @@ impl Ctx {
         g.set_note(match kind {
             0 => {
                 let e = adacik_win::local_stamp(t.end as i64);
-                format!("{} biter", timer::at_time(e.hour as u8, e.minute as u8)).into()
+                sayf!("{} biter", "ends at {}", timer::at_time(e.hour as u8, e.minute as u8)).into()
             }
-            1 => "Duraklatıldı".into(),
-            2 => "Süre doldu".into(),
-            _ => "Kronometre".into(),
+            1 => say!("Duraklatıldı", "Paused").into(),
+            2 => say!("Süre doldu", "Time is up").into(),
+            _ => say!("Kronometre", "Stopwatch").into(),
         });
     }
 
-    fn tm_paint(&self) {
+    pub(crate) fn tm_paint(&self) {
         let Some(ui) = self.ui_handle() else { return };
         let g = ui.global::<Tmr>();
         let now = now_ms() as f64;
@@ -612,13 +613,13 @@ impl Ctx {
         g.set_big(timer::fmt_t(shown).into());
         g.set_sub(
             if t.done {
-                "süre doldu"
+                say!("süre doldu", "time is up")
             } else if !t.label.is_empty() {
                 t.label.as_str()
             } else if t.running {
-                "çalışıyor"
+                say!("çalışıyor", "running")
             } else {
-                "hazır"
+                say!("hazır", "ready")
             }
             .into(),
         );
@@ -639,7 +640,7 @@ impl Ctx {
             .map(|i| {
                 let (n, d, t) = tl.sw.lap_row(i);
                 LapRow {
-                    n: format!("Tur {n}").into(),
+                    n: sayf!("Tur {n}", "Lap {n}").into(),
                     d: format!("+{}", timer::fmt_sw(d)).into(),
                     t: timer::fmt_sw(t).into(),
                 }
@@ -785,17 +786,17 @@ impl Ctx {
         let st = self.clips.borrow();
         let (Some((rgba, w, h)), Some(ctl)) = (qr_pixels(&svg), &st.ctl) else {
             drop(st);
-            return self.toast("Kopyalanamadı");
+            return self.toast(say!("Kopyalanamadı", "Could not copy"));
         };
         self.quiet_own_write();
-        ctl.copy_picture(rgba, w, h, toast_when_done("QR kod panoya kopyalandı", "Kopyalanamadı"));
+        ctl.copy_picture(rgba, w, h, toast_when_done(say!("QR kod panoya kopyalandı", "QR code copied"), say!("Kopyalanamadı", "Could not copy")));
     }
 
     /// `#qpng`
     fn qr_save_png(&self) {
         let Some(svg) = self.qr_svg_text() else { return };
-        let Some((rgba, w, h)) = qr_pixels(&svg) else { return self.toast("Kaydedilemedi") };
-        adacik_win::save_png("QR", rgba, w, h, toast_when_done("PNG kaydedildi: Resimler\\Nesos", "Kaydedilemedi"));
+        let Some((rgba, w, h)) = qr_pixels(&svg) else { return self.toast(say!("Kaydedilemedi", "Could not save")) };
+        adacik_win::save_png("QR", rgba, w, h, toast_when_done(say!("PNG kaydedildi: Resimler\\Nesos", "PNG saved: Pictures\\Nesos"), say!("Kaydedilemedi", "Could not save")));
     }
 }
 
@@ -932,7 +933,7 @@ pub(crate) fn wire(ctx: &Rc<Ctx>, ui: &Island) {
             if ok {
                 c.save_timer();
             } else {
-                c.toast("Süre anlaşılamadı");
+                c.toast(say!("Süre anlaşılamadı", "That is not a time"));
             }
             c.tm_update();
         });
@@ -1017,7 +1018,7 @@ pub(crate) fn wire(ctx: &Rc<Ctx>, ui: &Island) {
                     c.tl.borrow_mut().qr_text = v.trim().to_string();
                     c.qr_render();
                 }
-                None => c.toast("Panoda metin yok"),
+                None => c.toast(say!("Panoda metin yok", "No text on the clipboard")),
             }
             c.tl.borrow().qr_text.as_str().into()
         });
@@ -1030,8 +1031,8 @@ pub(crate) fn wire(ctx: &Rc<Ctx>, ui: &Island) {
             let Some(svg) = c.qr_svg_text() else { return };
             let data = format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n{svg}");
             match adacik_win::save_file("QR", "svg", data.as_bytes()) {
-                Some(_) => c.toast("SVG kaydedildi: Resimler\\Nesos"),
-                None => c.toast("Kaydedilemedi"),
+                Some(_) => c.toast(say!("SVG kaydedildi: Resimler\\Nesos", "SVG saved: Pictures\\Nesos")),
+                None => c.toast(say!("Kaydedilemedi", "Could not save")),
             }
         });
         g.on_open_dir(adacik_win::open_save_dir);

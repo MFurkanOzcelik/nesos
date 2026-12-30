@@ -11,6 +11,7 @@ use slint::ComponentHandle;
 
 use crate::shot::{ActTarget, Tint};
 use crate::{Ctx, Island, Prefs, with_ctx};
+use adacik_core::{say, sayf};
 
 /// updater.js: the first check a minute after start (not during start-up, when the island is
 /// busy reading its state), then every 6 hours, as long as the app runs. These are the only
@@ -77,13 +78,13 @@ impl Ctx {
         if ready && self.upd.borrow().told != version {
             self.upd.borrow_mut().told = version.clone();
             if self.open.get() {
-                self.toast(&format!("Nesos {version} indirildi · kapanınca kurulur"));
+                self.toast(&sayf!("Nesos {version} indirildi · kapanınca kurulur", "Nesos {version} downloaded · installs when it closes"));
             } else {
                 self.banner(
                     DOWN,
                     Tint::Accent,
-                    &format!("Nesos {version} hazır"),
-                    "Kurmak için tıkla · kapanınca da kurulur",
+                    &sayf!("Nesos {version} hazır", "Nesos {version} is ready"),
+                    say!("Kurmak için tıkla · kapanınca da kurulur", "Click to install · also installs when it closes"),
                     ActTarget::Update,
                     8000,
                 );
@@ -92,7 +93,7 @@ impl Ctx {
     }
 
     /// app.js `paintUpd`.
-    fn update_paint(&self, ui: &Island) {
+    pub(crate) fn update_paint(&self, ui: &Island) {
         let u = self.upd.borrow();
         let g = ui.global::<Prefs>();
         g.set_upd_label(u.state.label().into());

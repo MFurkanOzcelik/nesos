@@ -7,6 +7,7 @@ use adacik_core::event::Translation;
 use serde_json::Value;
 
 use crate::http::{self, encode_component};
+use adacik_core::say;
 
 /// main.js `getJson(url)` default (10 s) and its User-Agent.
 const TIMEOUT: Duration = Duration::from_secs(10);
@@ -14,7 +15,9 @@ const USER_AGENT: &str = "Mozilla/5.0 Nesos";
 /// The page and main.js both cut the text at 800 characters.
 pub const MAX_CHARS: usize = 800;
 /// Shown when both services failed (offline, blocked, quota).
-pub const ERR_TEXT: &str = "Çeviri yapılamadı. İnternet bağlantını kontrol et.";
+fn err_text() -> String {
+    say!("Çeviri yapılamadı. İnternet bağlantını kontrol et.", "Could not translate. Check your internet connection.").into()
+}
 
 /// `text.slice(0, 800)` (JS counts UTF-16 units; characters outside the BMP are rare here).
 pub fn clip(text: &str) -> String {
@@ -47,7 +50,7 @@ fn parse_google(j: &Value) -> Translation {
     Translation {
         text,
         detected: j.get("src").and_then(Value::as_str).unwrap_or("").to_string(),
-        via: "Google Çeviri".into(),
+        via: say!("Google Çeviri", "Google Translate").into(),
     }
 }
 
@@ -87,16 +90,16 @@ pub fn translate(text: &str, from: &str, to: &str) -> Result<Translation, String
     if text.trim().is_empty() {
         return Ok(Translation { text: String::new(), detected: String::new(), via: String::new() });
     }
-    let client = http::Client::new(USER_AGENT).map_err(|_| ERR_TEXT.to_string())?;
+    let client = http::Client::new(USER_AGENT).map_err(|_| err_text())?;
     match client.get_json(&google_url(&text, from, to), TIMEOUT) {
         Ok(j) => return Ok(parse_google(&j)),
         Err(e) => crate::weather::log("translation (Google)", &e),
     }
     match client.get_json(&mymemory_url(&text, from, to), TIMEOUT) {
-        Ok(j) => parse_mymemory(&j).ok_or_else(|| ERR_TEXT.to_string()),
+        Ok(j) => parse_mymemory(&j).ok_or_else(err_text),
         Err(e) => {
             crate::weather::log("translation (MyMemory)", &e);
-            Err(ERR_TEXT.into())
+            Err(err_text())
         }
     }
 }

@@ -9,6 +9,7 @@ use adacik_core::{notif, players};
 use slint::{ComponentHandle, ModelRc, VecModel};
 
 use crate::{Ctx, Island, Media, MediaApp};
+use adacik_core::say;
 
 /// Logical px.
 const ICON: f32 = 16.0;
@@ -102,7 +103,7 @@ impl Ctx {
 
     pub(crate) fn on_player_shown(self: &Rc<Self>, shown: bool) {
         if !shown {
-            self.toast("Şarkının çaldığı pencere bulunamadı");
+            self.toast(say!("Şarkının çaldığı pencere bulunamadı", "The window playing the song was not found"));
         } else if self.open.get() {
             Ctx::bump(&self.hover_gen);
             self.close_panel();

@@ -8,6 +8,7 @@ use serde_json::{Map, Value, json};
 use crate::calendar::{civil_from_days, hhmm};
 use crate::clips::lower_tr;
 use crate::when;
+use crate::{english, lang, say};
 
 /// The state file's key.
 pub const KEY: &str = "reminders";
@@ -140,7 +141,7 @@ impl Clock {
         (day * DAY_MIN + min - self.off) * MIN_MS
     }
 
-    fn today(self) -> i64 {
+    pub fn today(self) -> i64 {
         self.split(self.now).0
     }
 }
@@ -152,13 +153,13 @@ pub fn presets(c: Clock) -> [(&'static str, i64); 4] {
     let wd = (d + 3).rem_euclid(7);
     let sat = d + (5 - wd).rem_euclid(7);
     let sat = if c.at(sat, WEEKEND) <= c.now { sat + 7 } else { sat };
-    let evening = if m < EVENING - 15 { ("Bu akşam", c.at(d, EVENING)) } else { ("Yarın akşam", c.at(d + 1, EVENING)) };
+    let evening = if m < EVENING - 15 { (say!("Bu akşam", "This evening"), c.at(d, EVENING)) } else { (say!("Yarın akşam", "Tomorrow evening"), c.at(d + 1, EVENING)) };
     [
-        ("1 saat sonra", c.now + 60 * MIN_MS),
+        (say!("1 saat sonra", "In 1 hour"), c.now + 60 * MIN_MS),
         evening,
-        ("Yarın sabah", c.at(d + 1, MORNING)),
+        (say!("Yarın sabah", "Tomorrow morning"), c.at(d + 1, MORNING)),
         // on a Saturday morning or a Sunday it is not this one
-        (if wd >= 5 { "Cumartesi" } else { "Hafta sonu" }, c.at(sat, WEEKEND)),
+        (if wd >= 5 { say!("Cumartesi", "Saturday") } else { say!("Hafta sonu", "Weekend") }, c.at(sat, WEEKEND)),
     ]
 }
 
@@ -176,12 +177,15 @@ pub fn snooze(c: Clock, i: usize) -> i64 {
 pub fn typed(text: &str, c: Clock) -> Option<i64> {
     let words: Vec<String> = text.split_whitespace().map(str::to_string).collect();
     let mut keys: Vec<String> = words.iter().map(|w| lower_tr(w)).collect();
+    if lang::english() {
+        keys = english::read(&words.iter().map(String::as_str).collect::<Vec<_>>(), |w| w.to_lowercase().replace('’', "'")).1;
+    }
     let last = keys.last()?.clone();
     let (today, now_min) = c.split(c.now);
     if matches!(last.as_str(), "dk" | "dakika" | "dakka" | "saat") {
         keys.push("sonra".into());
     }
-    if keys == ["hafta", "sonu"] || keys == ["haftasonu"] {
+    if keys == ["hafta", "sonu"] || keys == ["haftasonu"] || matches!(&keys[..], [.., w] if w == "weekend" && keys.len() <= 3 && keys[0] != "next") {
         return Some(presets(c)[3].1);
     }
     // A part of the day stands for an hour of it.
@@ -190,6 +194,7 @@ pub fn typed(text: &str, c: Clock) -> Option<i64> {
         "öğlen" | "öğle" | "oglen" | "ogle" => Some("12"),
         "akşam" | "aksam" => Some("8"),
         "gece" => Some("11"),
+        "ikindi" => Some("3"),
         _ => None,
     } {
         keys.push(h.into());
@@ -216,22 +221,17 @@ pub fn typed(text: &str, c: Clock) -> Option<i64> {
     }
 }
 
-const WEEKDAYS: [&str; 7] = ["Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar"];
-const MONTHS: [&str; 12] = [
-    "Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık",
-];
-
 /// "Bugün", "Yarın", "Cumartesi" within the week, else "15 Ocak" (with the year if another).
 pub fn day_name(at: i64, c: Clock) -> String {
     let (d, today) = (c.split(at).0, c.today());
     match d - today {
-        -1 => "Dün".into(),
-        0 => "Bugün".into(),
-        1 => "Yarın".into(),
-        2..=6 => WEEKDAYS[(d + 3).rem_euclid(7) as usize].into(),
+        -1 => say!("Dün", "Yesterday").into(),
+        0 => say!("Bugün", "Today").into(),
+        1 => say!("Yarın", "Tomorrow").into(),
+        2..=6 => lang::weekday((d + 4).rem_euclid(7) as usize).into(),
         _ => {
             let (y, m, day) = civil_from_days(d);
-            let month = MONTHS[(m - 1) as usize];
+            let month = lang::month(m as usize);
             if y == civil_from_days(today).0 { format!("{day} {month}") } else { format!("{day} {month} {y}") }
         }
     }
@@ -260,7 +260,7 @@ pub fn rows(list: &[Item], c: Clock) -> Vec<Row> {
     let mut last = String::new();
     for (i, it) in list.iter().enumerate() {
         let late = it.at <= c.now;
-        let day = if late { "Bekleyen".to_string() } else { day_name(it.at, c) };
+        let day = if late { say!("Bekleyen", "Waiting").to_string() } else { day_name(it.at, c) };
         if day != last {
             out.push(Row::Day(day.clone()));
             last = day;
@@ -310,6 +310,36 @@ mod tests {
             assert_eq!(t(s).as_deref(), Some(want), "{s}");
         }
         for s in ["", "bir ara", "cuma belki", "bugün 08:00", "bu sabah", "28.12.2020", "25:00"] {
+            assert_eq!(t(s), None, "{s}");
+        }
+    }
+
+    #[test]
+    fn typed_in_english() {
+        let c = clock();
+        let t = |s: &str| lang::in_english(|| typed(s, c).map(|at| when_name(at, c)));
+        for (s, want) in [
+            ("friday 6:30 pm", "Friday 18:30"),
+            ("20 min", "Today 17:02"),
+            ("in 2 hours", "Today 18:42"),
+            ("half an hour", "Today 17:12"),
+            ("tomorrow", "Tomorrow 09:00"),
+            ("Tomorrow evening", "Tomorrow 20:00"),
+            ("tomorrow afternoon", "Tomorrow 15:00"),
+            ("tonight", "Today 20:00"),
+            ("this evening", "Today 20:00"),
+            ("at 9 tomorrow morning", "Tomorrow 09:00"),
+            ("8:30pm", "Today 20:30"),
+            ("8 am", "Tomorrow 08:00"),
+            ("Jan 15 at 10 am", "15 January 2027 10:00"),
+            ("this weekend", "Saturday 11:00"),
+            // Turkish goes on working
+            ("cuma 18:30", "Friday 18:30"),
+            ("yarın akşam", "Tomorrow 20:00"),
+        ] {
+            assert_eq!(t(s).as_deref(), Some(want), "{s}");
+        }
+        for s in ["", "some day", "friday maybe", "today 8 am", "next weekend"] {
             assert_eq!(t(s), None, "{s}");
         }
     }

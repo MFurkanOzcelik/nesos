@@ -13,35 +13,36 @@ use serde_json::Value;
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::{Ctx, Island, Tr, TrLang, with_ctx};
+use adacik_core::{lang, say, sayf};
 
 /// app.js LANGS: the language list, in the page's order.
-pub(crate) const LANGS: [(&str, &str); 26] = [
-    ("auto", "Algıla"),
-    ("tr", "Türkçe"),
-    ("en", "İngilizce"),
-    ("de", "Almanca"),
-    ("fr", "Fransızca"),
-    ("es", "İspanyolca"),
-    ("it", "İtalyanca"),
-    ("pt", "Portekizce"),
-    ("nl", "Felemenkçe"),
-    ("ru", "Rusça"),
-    ("uk", "Ukraynaca"),
-    ("pl", "Lehçe"),
-    ("el", "Yunanca"),
-    ("bg", "Bulgarca"),
-    ("ro", "Romence"),
-    ("sv", "İsveççe"),
-    ("ar", "Arapça"),
-    ("fa", "Farsça"),
-    ("az", "Azerbaycanca"),
-    ("ka", "Gürcüce"),
-    ("ku", "Kürtçe"),
-    ("hi", "Hintçe"),
-    ("ja", "Japonca"),
-    ("ko", "Korece"),
-    ("zh-CN", "Çince"),
-    ("id", "Endonezce"),
+pub(crate) const LANGS: [(&str, [&str; 2]); 26] = [
+    ("auto", ["Algıla", "Detect"]),
+    ("tr", ["Türkçe", "Turkish"]),
+    ("en", ["İngilizce", "English"]),
+    ("de", ["Almanca", "German"]),
+    ("fr", ["Fransızca", "French"]),
+    ("es", ["İspanyolca", "Spanish"]),
+    ("it", ["İtalyanca", "Italian"]),
+    ("pt", ["Portekizce", "Portuguese"]),
+    ("nl", ["Felemenkçe", "Dutch"]),
+    ("ru", ["Rusça", "Russian"]),
+    ("uk", ["Ukraynaca", "Ukrainian"]),
+    ("pl", ["Lehçe", "Polish"]),
+    ("el", ["Yunanca", "Greek"]),
+    ("bg", ["Bulgarca", "Bulgarian"]),
+    ("ro", ["Romence", "Romanian"]),
+    ("sv", ["İsveççe", "Swedish"]),
+    ("ar", ["Arapça", "Arabic"]),
+    ("fa", ["Farsça", "Persian"]),
+    ("az", ["Azerbaycanca", "Azerbaijani"]),
+    ("ka", ["Gürcüce", "Georgian"]),
+    ("ku", ["Kürtçe", "Kurdish"]),
+    ("hi", ["Hintçe", "Hindi"]),
+    ("ja", ["Japonca", "Japanese"]),
+    ("ko", ["Korece", "Korean"]),
+    ("zh-CN", ["Çince", "Chinese"]),
+    ("id", ["Endonezce", "Indonesian"]),
 ];
 
 /// Debounces of the reference: typing, a replaced text, a language change, a swap / reopen.
@@ -61,7 +62,7 @@ pub(crate) fn lang_name(c: &str) -> String {
     LANGS
         .iter()
         .find(|(code, _)| *code == c || code.split('-').next() == Some(base))
-        .map_or_else(|| c.to_string(), |(_, n)| (*n).to_string())
+        .map_or_else(|| c.to_string(), |(_, n)| n[lang::english() as usize].to_string())
 }
 
 /// `{ from: 'auto', to: 'en', ...S.settings.tr }`.
@@ -170,7 +171,7 @@ impl TrState {
             text: String::new(),
             out: String::new(),
             detected: String::new(),
-            via: "Google Çeviri".into(),
+            via: say!("Google Çeviri", "Google Translate").into(),
             hist: vec![String::new()],
             hi: 0,
             seq: 0,
@@ -226,7 +227,7 @@ impl Ctx {
             t.detected.clear();
             t.remember();
         }
-        ui.set_view_title("Çeviri".into());
+        ui.set_view_title(say!("Çeviri", "Translation").into());
         ui.set_view("translate".into());
     }
 
@@ -294,7 +295,7 @@ impl Ctx {
         } else if !t.out.is_empty() {
             t.out.clone()
         } else if t.text.trim().is_empty() {
-            "Çeviri burada görünür".into()
+            say!("Çeviri burada görünür", "The translation shows here").into()
         } else {
             String::new()
         };
@@ -302,7 +303,7 @@ impl Ctx {
         g.set_ph(t.err.is_empty() && t.out.is_empty());
         g.set_can_copy(!t.out.is_empty() && t.err.is_empty());
         g.set_count(format!("{}/800", js_len(&t.text)).into());
-        g.set_foot(format!("{} ile çevrildi · Ctrl+Z geri al · Ctrl+Shift+Z yinele", t.via).into());
+        g.set_foot(sayf!("{} ile çevrildi · Ctrl+Z geri al · Ctrl+Shift+Z yinele", "Translated by {} · Ctrl+Z undo · Ctrl+Shift+Z redo", t.via).into());
     }
 
     fn tr_schedule(&self, ms: u64) {
@@ -443,7 +444,7 @@ impl Ctx {
         let list: Vec<TrLang> = LANGS
             .iter()
             .filter(|l| src || l.0 != "auto")
-            .map(|(code, name)| TrLang { code: (*code).into(), name: (*name).into(), on: code == cur })
+            .map(|(code, name)| TrLang { code: (*code).into(), name: name[lang::english() as usize].into(), on: code == cur })
             .collect();
         g.set_langs(ModelRc::new(VecModel::from(list)));
         g.set_menu(side);

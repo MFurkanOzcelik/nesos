@@ -24,9 +24,11 @@ use adacik_core::smooth::Accent;
 use slint::winit_030::{EventResult, WinitWindowAccessor, winit};
 use slint::{Color, ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
+pub use prefs::set_language;
 pub use slint::PlatformError;
 pub use tools::{ToolsInit, tools_state};
 use smooth::Shows;
+use adacik_core::{lang, say, sayf};
 
 /// A clipboard history id for a stored entry that has none (main.js `newId`).
 pub fn new_clip_id(salt: &mut u64) -> String {
@@ -66,6 +68,12 @@ mod weather;
 
 slint::slint! {
     #[edition = "1.19"]
+
+    // The interface language: every text below is written in both, side by side. Rust has the same
+    // pair as `say!` (core::lang).
+    export global Lang {
+        in property <bool> en;
+    }
 
     // style.css tokens. Dark values are the final "near-black glass" override, light ones the
     // [data-theme="light"] block.
@@ -770,7 +778,7 @@ slint::slint! {
                 VerticalLayout {
                     alignment: center;
                     RoundButton {
-                        label: "Önceki";
+                        label: Lang.en ? "Previous" : "Önceki";
                         on-art: root.art;
                         size: 30px;
                         d: "M6 5v14"; weight: 2.2;
@@ -779,7 +787,7 @@ slint::slint! {
                     }
                 }
                 RoundButton {
-                    label: "Oynat / duraklat";
+                    label: Lang.en ? "Play / pause" : "Oynat / duraklat";
                     primary: true;
                     on-art: root.art;
                     size: 34px;
@@ -792,7 +800,7 @@ slint::slint! {
                 VerticalLayout {
                     alignment: center;
                     RoundButton {
-                        label: "Sonraki";
+                        label: Lang.en ? "Next" : "Sonraki";
                         on-art: root.art;
                         size: 30px;
                         d: "M18 5v14"; weight: 2.2;
@@ -842,7 +850,7 @@ slint::slint! {
             VerticalLayout {
                 alignment: center;
                 RoundButton {
-                    label: "Oynat / duraklat";
+                    label: Lang.en ? "Play / pause" : "Oynat / duraklat";
                     primary: true;
                     on-art: root.art;
                     size: 30px;
@@ -865,7 +873,7 @@ slint::slint! {
                     }
                 }
                 Text {
-                    text: "Çalan bir şey yok";
+                    text: Lang.en ? "Nothing is playing" : "Çalan bir şey yok";
                     color: Theme.dim;
                     font-size: 12.5px;
                     horizontal-alignment: center;
@@ -882,7 +890,7 @@ slint::slint! {
                     }
                 }
                 Text {
-                    text: "Çalan bir şey yok";
+                    text: Lang.en ? "Nothing is playing" : "Çalan bir şey yok";
                     color: Theme.dim;
                     font-size: 12.5px;
                     vertical-alignment: center;
@@ -1701,7 +1709,7 @@ slint::slint! {
             width: 28px;
             height: 24px;
             accessible-role: button;
-            accessible-label: a.name + (i == Media.app ? ", gösterilen" : "");
+            accessible-label: a.name + (i == Media.app ? (Lang.en ? ", shown" : ", gösterilen") : "");
             accessible-action-default => { Media.choose(i); }
             Rectangle {
                 x: 6px;
@@ -1913,7 +1921,7 @@ slint::slint! {
                     Icon { width: 16px; height: 16px; d: Ic.timer; tint: Theme.sub; }
                 }
                 Text {
-                    text: "Zamanlayıcı";
+                    text: Lang.en ? "Timer" : "Zamanlayıcı";
                     color: Theme.txt;
                     font-weight: 600;
                     vertical-alignment: center;
@@ -1942,9 +1950,9 @@ slint::slint! {
             HorizontalLayout {
                 alignment: center;
                 spacing: 14px;
-                TinyBtn { label: "−5 dk"; d: Ic.minus; clicked => { Tmr.tile(-1); } }
+                TinyBtn { label: Lang.en ? "−5 min" : "−5 dk"; d: Ic.minus; clicked => { Tmr.tile(-1); } }
                 TinyBtn {
-                    label: "Başlat / duraklat";
+                    label: Lang.en ? "Start / pause" : "Başlat / duraklat";
                     accent: true;
                     glyph: 16px;
                     d: Tmr.running ? Ic.pause : "";
@@ -1952,7 +1960,7 @@ slint::slint! {
                     solid: Tmr.running ? "" : Ic.play;
                     clicked => { Tmr.tile(0); }
                 }
-                TinyBtn { label: "+5 dk"; d: Ic.plus; clicked => { Tmr.tile(1); } }
+                TinyBtn { label: Lang.en ? "+5 min" : "+5 dk"; d: Ic.plus; clicked => { Tmr.tile(1); } }
             }
         }
         // Wide (two 66 px cells): the time, its bar and the three buttons; the timer icon is
@@ -1987,11 +1995,11 @@ slint::slint! {
             }
             HorizontalLayout {
                 spacing: 0px;
-                VerticalLayout { alignment: center; TinyBtn { label: "−5 dk"; d: Ic.minus; glyph: 14px; clicked => { Tmr.tile(-1); } } }
+                VerticalLayout { alignment: center; TinyBtn { label: Lang.en ? "−5 min" : "−5 dk"; d: Ic.minus; glyph: 14px; clicked => { Tmr.tile(-1); } } }
                 VerticalLayout {
                     alignment: center;
                     TinyBtn {
-                        label: "Başlat / duraklat";
+                        label: Lang.en ? "Start / pause" : "Başlat / duraklat";
                         accent: true;
                         glyph: 16px;
                         d: Tmr.running ? Ic.pause : "";
@@ -2000,7 +2008,7 @@ slint::slint! {
                         clicked => { Tmr.tile(0); }
                     }
                 }
-                VerticalLayout { alignment: center; TinyBtn { label: "+5 dk"; d: Ic.plus; glyph: 14px; clicked => { Tmr.tile(1); } } }
+                VerticalLayout { alignment: center; TinyBtn { label: Lang.en ? "+5 min" : "+5 dk"; d: Ic.plus; glyph: 14px; clicked => { Tmr.tile(1); } } }
             }
         }
     }
@@ -2023,7 +2031,7 @@ slint::slint! {
                 Image { width: 30px; height: 30px; source: Wx.icon; }
             }
             Text {
-                text: Wx.state == 1 ? Wx.msg : "Hava durumu yükleniyor…";
+                text: Wx.state == 1 ? Wx.msg : (Lang.en ? "Loading the weather…" : "Hava durumu yükleniyor…");
                 color: Theme.dim;
                 font-size: 12px;
                 horizontal-alignment: center;
@@ -2039,7 +2047,7 @@ slint::slint! {
                 Image { width: 30px; height: 30px; source: Wx.icon; }
             }
             Text {
-                text: Wx.state == 1 ? Wx.msg : "Hava durumu yükleniyor…";
+                text: Wx.state == 1 ? Wx.msg : (Lang.en ? "Loading the weather…" : "Hava durumu yükleniyor…");
                 color: Theme.dim;
                 font-size: 12px;
                 vertical-alignment: center;
@@ -2191,7 +2199,7 @@ slint::slint! {
         callback focused();
         border-radius: Theme.r-row;
         accessible-role: button;
-        accessible-label: root.add ? "Yeni not" : root.it.title;
+        accessible-label: root.add ? (Lang.en ? "New note" : "Yeni not") : root.it.title;
         accessible-description: root.add ? "" : root.it.body;
         property <float> s: ct.pressed ? 0.965 : 1;
         animate s { duration: ct.pressed ? Theme.d-press : Theme.d-follow; easing: ct.pressed ? Ease.touch : Ease.follow; }
@@ -2250,7 +2258,7 @@ slint::slint! {
                 Icon { width: 20px; height: 20px; d: Ic.plus; tint: ct.has-hover ? Theme.txt : Theme.sub; }
             }
             Text {
-                text: "Yeni not";
+                text: Lang.en ? "New note" : "Yeni not";
                 color: ct.has-hover ? Theme.txt : Theme.sub;
                 font-size: 12px;
                 horizontal-alignment: center;
@@ -2377,7 +2385,7 @@ slint::slint! {
                 if ed.text == "" && ed.preedit-text == "": Text {
                     y: 0;
                     width: parent.width;
-                    text: "Bir şeyler yaz…";
+                    text: Lang.en ? "Write something…" : "Bir şeyler yaz…";
                     color: Theme.dim;
                     font-size: 13.5px;
                 }
@@ -2388,7 +2396,7 @@ slint::slint! {
                     wrap: word-wrap;
                     color: Theme.txt;
                     font-size: 13.5px;
-                    accessible-label: "Not";
+                    accessible-label: Lang.en ? "Note" : "Not";
                     selection-background-color: Theme.accent.with-alpha(0.4);
                     selection-foreground-color: Theme.txt;
                     init => { self.text = Notes.text; }
@@ -2420,10 +2428,10 @@ slint::slint! {
                     alignment: center;
                     Icon { width: 16px; height: 16px; d: Ic6.note; tint: Theme.sub; }
                 }
-                Text { text: "Notlar"; color: Theme.txt; font-weight: 600; vertical-alignment: center; }
+                Text { text: Lang.en ? "Notes" : "Notlar"; color: Theme.txt; font-weight: 600; vertical-alignment: center; }
             }
             Text {
-                text: Notes.tile-line != "" ? Notes.tile-line : "Bir şeyler yaz";
+                text: Notes.tile-line != "" ? Notes.tile-line : (Lang.en ? "Write something" : "Bir şeyler yaz");
                 color: Notes.tile-line != "" ? Theme.sub : Theme.dim;
                 font-size: 12.5px;
                 overflow: elide;
@@ -2462,7 +2470,7 @@ slint::slint! {
                     alignment: center;
                     Icon { width: 16px; height: 16px; d: Ic.clip; tint: Theme.sub; }
                 }
-                Text { text: "Pano"; color: Theme.txt; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
+                Text { text: Lang.en ? "Clipboard" : "Pano"; color: Theme.txt; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
                 VerticalLayout {
                     alignment: center;
                     Icon { width: 12px; height: 12px; d: Ic6.expand; tint: Theme.sub; }
@@ -2497,7 +2505,7 @@ slint::slint! {
             y: 30px;
             height: parent.height - 30px;
             width: parent.width;
-            text: "Bir şey kopyala";
+            text: Lang.en ? "Copy something" : "Bir şey kopyala";
             color: Theme.dim;
             font-size: 12.5px;
             horizontal-alignment: center;
@@ -2511,7 +2519,7 @@ slint::slint! {
         in property <int> index;
         border-radius: Theme.r-row;
         accessible-role: button;
-        accessible-label: (root.c.image ? "Görsel" : root.c.text) + " · " + root.c.meta;
+        accessible-label: (root.c.image ? (Lang.en ? "Picture" : "Görsel") : root.c.text) + " · " + root.c.meta;
         property <bool> flash;
         // .chip.flash: tile-a for a moment after the copy.
         background: root.flash ? Theme.tile-a : ct.has-hover ? Theme.tile-h : Theme.tile;
@@ -2605,7 +2613,7 @@ slint::slint! {
                 d: Ic6.pin;
                 tint: root.c.pinned ? Theme.ink : pt.has-hover ? Theme.txt : Theme.sub;
             }
-            Tipper { width: parent.width; height: parent.height; text: root.c.pinned ? "Sabitlemeyi kaldır" : "Sabitle"; on: pt.has-hover; pressed: pt.pressed; }
+            Tipper { width: parent.width; height: parent.height; text: root.c.pinned ? (Lang.en ? "Unpin" : "Sabitlemeyi kaldır") : (Lang.en ? "Pin" : "Sabitle"); on: pt.has-hover; pressed: pt.pressed; }
             pt := TouchArea {
                 mouse-cursor: MouseCursor.pointer;
                 clicked => { Clips.pin(root.c.id); }
@@ -2628,7 +2636,7 @@ slint::slint! {
                 d: Ic.x;
                 tint: xt.has-hover ? Theme.txt : Theme.sub;
             }
-            Tipper { width: parent.width; height: parent.height; text: "Sil"; on: xt.has-hover; pressed: xt.pressed; }
+            Tipper { width: parent.width; height: parent.height; text: Lang.en ? "Delete" : "Sil"; on: xt.has-hover; pressed: xt.pressed; }
             xt := TouchArea {
                 mouse-cursor: MouseCursor.pointer;
                 clicked => { Clips.remove(root.c.id); }
@@ -2682,7 +2690,7 @@ slint::slint! {
                     }
                     q := Input {
                         horizontal-stretch: 1;
-                        placeholder: "Panoda ara";
+                        placeholder: Lang.en ? "Search the clipboard" : "Panoda ara";
                         init => { self.text = Clips.query; }
                         edited(t) => { Clips.search(t); }
                     }
@@ -2709,7 +2717,7 @@ slint::slint! {
                         border-radius: Theme.r-card;
                         background: Theme.tile;
                         Text {
-                            text: Clips.query != "" ? "Eşleşen öğe yok" : "Henüz bir şey kopyalanmadı";
+                            text: Clips.query != "" ? (Lang.en ? "No matches" : "Eşleşen öğe yok") : (Lang.en ? "Nothing copied yet" : "Henüz bir şey kopyalanmadı");
                             color: Theme.dim;
                             horizontal-alignment: center;
                             vertical-alignment: center;
@@ -2826,7 +2834,7 @@ slint::slint! {
         Tipper {
             width: parent.width;
             height: parent.height;
-            text: Launch.editing ? "Adını değiştir" : root.it.target;
+            text: Launch.editing ? (Lang.en ? "Rename" : "Adını değiştir") : root.it.target;
             on: (lt.has-hover || lk.has-focus) && !root.renaming;
             pressed: lt.pressed;
         }
@@ -2855,7 +2863,7 @@ slint::slint! {
                 height: parent.height;
                 font-size: 12px;
                 align: center;
-                placeholder: "Ad";
+                placeholder: Lang.en ? "Name" : "Ad";
                 init => {
                     self.text = root.it.name;
                     Launch.draft = root.it.name;
@@ -2885,9 +2893,9 @@ slint::slint! {
             border-radius: 9px;
             background: rt.has-hover ? Theme.key-h : Theme.tile-a;
             accessible-role: button;
-            accessible-label: root.it.name + " kaldır";
+            accessible-label: Lang.en ? "Remove " + root.it.name : root.it.name + " kaldır";
             Icon { x: 4px; y: 4px; width: 10px; height: 10px; d: Ic.x; tint: Theme.txt; }
-            Tipper { width: parent.width; height: parent.height; text: root.it.name + " kaldır"; on: rt.has-hover; pressed: rt.pressed; }
+            Tipper { width: parent.width; height: parent.height; text: Lang.en ? "Remove " + root.it.name : root.it.name + " kaldır"; on: rt.has-hover; pressed: rt.pressed; }
             rt := TouchArea {
                 mouse-cursor: MouseCursor.pointer;
                 clicked => { Launch.remove(root.index); }
@@ -2950,7 +2958,7 @@ slint::slint! {
                         x: 4px;
                         y: 0;
                         height: 76px;
-                        text: "Kısayol yok. Aşağıdan ekle.";
+                        text: Lang.en ? "No shortcuts. Add one below." : "Kısayol yok. Aşağıdan ekle.";
                         color: Theme.dim;
                         vertical-alignment: center;
                     }
@@ -2966,18 +2974,18 @@ slint::slint! {
                 height: 34px;
                 qin := Field {
                     horizontal-stretch: 1;
-                    placeholder: "Bir yol, web sitesi veya ms-settings: bağlantısı yapıştır";
+                    placeholder: Lang.en ? "Paste a path, a website or an ms-settings: link" : "Bir yol, web sitesi veya ms-settings: bağlantısı yapıştır";
                     accepted => { Launch.add(self.text); }
                 }
                 Btn {
                     horizontal-stretch: 0;
-                    text: "Gözat";
+                    text: Lang.en ? "Browse" : "Gözat";
                     icon: Ic.folder;
                     clicked => { Launch.browse(); }
                 }
                 Btn {
                     horizontal-stretch: 0;
-                    text: "Ekle";
+                    text: Lang.en ? "Add" : "Ekle";
                     icon: Ic.plus;
                     primary: true;
                     clicked => { Launch.add(qin.text); }
@@ -3188,7 +3196,7 @@ slint::slint! {
         animate f { duration: 300ms; easing: linear; }
         out property <length> need: 36px + (self.bar ? 14px : 0px) + 14px + 30px;
         accessible-role: groupbox;
-        accessible-label: Tmr.kind > 2 ? "Kronometre" : "Zamanlayıcı";
+        accessible-label: Tmr.kind > 2 ? (Lang.en ? "Stopwatch" : "Kronometre") : (Lang.en ? "Timer" : "Zamanlayıcı");
         HorizontalLayout {
             y: 0;
             height: 36px;
@@ -3217,13 +3225,13 @@ slint::slint! {
             y: root.need - 30px;
             height: 30px;
             spacing: 6px;
-            if root.bar: Btn { height: 30px; radius: 15px; text: "+1 dk"; weight: 400; clicked => { Tmr.extend(1); } }
-            if root.bar: Btn { height: 30px; radius: 15px; text: "+5 dk"; weight: 400; clicked => { Tmr.extend(5); } }
+            if root.bar: Btn { height: 30px; radius: 15px; text: Lang.en ? "+1 min" : "+1 dk"; weight: 400; clicked => { Tmr.extend(1); } }
+            if root.bar: Btn { height: 30px; radius: 15px; text: Lang.en ? "+5 min" : "+5 dk"; weight: 400; clicked => { Tmr.extend(5); } }
             Rectangle { horizontal-stretch: 1; }
-            if Tmr.kind <= 2: Btn { height: 30px; radius: 15px; text: Tmr.kind == 2 ? "Kapat" : "Bitir"; weight: 400; clicked => { Tmr.reset(); } }
-            if Tmr.kind <= 2: Btn { height: 30px; radius: 15px; primary: true; text: Tmr.kind == 0 ? "Duraklat" : Tmr.kind == 1 ? "Devam et" : "Tekrar başlat"; clicked => { Tmr.toggle(); } }
-            if Tmr.kind > 2: Btn { height: 30px; radius: 15px; text: "Sıfırla"; weight: 400; clicked => { Tmr.sw-reset(); } }
-            if Tmr.kind > 2: Btn { height: 30px; radius: 15px; primary: true; text: Tmr.kind == 3 ? "Durdur" : "Devam et"; clicked => { Tmr.sw-toggle(); } }
+            if Tmr.kind <= 2: Btn { height: 30px; radius: 15px; text: Tmr.kind == 2 ? (Lang.en ? "Dismiss" : "Kapat") : (Lang.en ? "End" : "Bitir"); weight: 400; clicked => { Tmr.reset(); } }
+            if Tmr.kind <= 2: Btn { height: 30px; radius: 15px; primary: true; text: Tmr.kind == 0 ? (Lang.en ? "Pause" : "Duraklat") : Tmr.kind == 1 ? (Lang.en ? "Resume" : "Devam et") : (Lang.en ? "Restart" : "Tekrar başlat"); clicked => { Tmr.toggle(); } }
+            if Tmr.kind > 2: Btn { height: 30px; radius: 15px; text: Lang.en ? "Reset" : "Sıfırla"; weight: 400; clicked => { Tmr.sw-reset(); } }
+            if Tmr.kind > 2: Btn { height: 30px; radius: 15px; primary: true; text: Tmr.kind == 3 ? (Lang.en ? "Stop" : "Durdur") : (Lang.en ? "Resume" : "Devam et"); clicked => { Tmr.sw-toggle(); } }
         }
     }
 
@@ -3335,7 +3343,7 @@ slint::slint! {
                 background: rt.pressed ? Theme.tile-a : self.lit ? Theme.tile-h : Theme.tile;
                 animate background { duration: Theme.d-touch; easing: Ease.touch; }
                 accessible-role: list-item;
-                accessible-label: r.name + ", " + (r.mark == 0 ? "çalışıyor, " : r.mark == 2 ? "bitti, " : "") + r.info;
+                accessible-label: r.name + ", " + (r.mark == 0 ? (Lang.en ? "working, " : "çalışıyor, ") : r.mark == 2 ? (Lang.en ? "done, " : "bitti, ") : "") + r.info;
                 accessible-action-default => { Claude.go(i); }
                 rt := TouchArea {
                     mouse-cursor: MouseCursor.pointer;
@@ -3430,13 +3438,13 @@ slint::slint! {
             spacing: 8px;
             alignment: end;
             if Claude.cut: Text {
-                text: "Uzun olduğu için Claude’da yanıtla";
+                text: Lang.en ? "Too long to show, answer it in Claude" : "Uzun olduğu için Claude’da yanıtla";
                 color: Theme.sub;
                 font-size: 12px;
                 vertical-alignment: center;
             }
-            if !Claude.cut: Btn { height: 30px; radius: 15px; text: "Reddet"; clicked => { Claude.answer(false); } }
-            if !Claude.cut: Btn { height: 30px; radius: 15px; text: "İzin ver"; primary: true; clicked => { Claude.answer(true); } }
+            if !Claude.cut: Btn { height: 30px; radius: 15px; text: Lang.en ? "Deny" : "Reddet"; clicked => { Claude.answer(false); } }
+            if !Claude.cut: Btn { height: 30px; radius: 15px; text: Lang.en ? "Allow" : "İzin ver"; primary: true; clicked => { Claude.answer(true); } }
         }
         // Each request starts at its top.
         property <string> t: Claude.text;
@@ -3454,7 +3462,7 @@ slint::slint! {
         property <length> peek-h: Claude.peek ? 146px : 0px;
         out property <length> need: self.list-h + self.peek-h + 8px + 34px + 10px + 30px;
         accessible-role: groupbox;
-        accessible-label: "Claude soruyor: " + Claude.question + (Claude.step == "" ? "" : ", " + Claude.step);
+        accessible-label: (Lang.en ? "Claude asks: " : "Claude soruyor: ") + Claude.question + (Claude.step == "" ? "" : ", " + Claude.step);
         sc := Scroller {
             y: 0;
             height: root.list-h;
@@ -3573,8 +3581,8 @@ slint::slint! {
                 }
             }
             if self.preview == "": Text {
-                text: !parent.any ? "Önizleme için bir seçeneğin üzerine gel"
-                    : Claude.choices[root.shown].drawn ? "Bu görsel Claude’da açılır" : "Önizlemesi yok";
+                text: !parent.any ? (Lang.en ? "Point at a choice to preview it" : "Önizleme için bir seçeneğin üzerine gel")
+                    : Claude.choices[root.shown].drawn ? (Lang.en ? "This picture opens in Claude" : "Bu görsel Claude’da açılır") : (Lang.en ? "No preview" : "Önizlemesi yok");
                 color: Theme.sub;
                 font-size: 12px;
                 horizontal-alignment: center;
@@ -3583,7 +3591,7 @@ slint::slint! {
         }
         own := Field {
             y: root.list-h + root.peek-h + 8px;
-            placeholder: "Başka bir şey yaz";
+            placeholder: Lang.en ? "Write something else" : "Başka bir şey yaz";
             text <=> Claude.own;
             edited => { Claude.typed(); }
             accepted => { if Claude.own != "" { Claude.next(); } }
@@ -3600,10 +3608,10 @@ slint::slint! {
             y: root.list-h + root.peek-h + 8px + 34px + 10px;
             height: 30px;
             spacing: 8px;
-            Btn { height: 30px; radius: 15px; text: Claude.drawn ? "Görseli Claude’da gör" : "Claude’da aç"; weight: 400; clicked => { Claude.show(); } }
+            Btn { height: 30px; radius: 15px; text: Claude.drawn ? (Lang.en ? "See the picture in Claude" : "Görseli Claude’da gör") : (Lang.en ? "Open in Claude" : "Claude’da aç"); weight: 400; clicked => { Claude.show(); } }
             Rectangle { horizontal-stretch: 1; }
-            if !Claude.first: Btn { height: 30px; radius: 15px; text: "Geri"; clicked => { Claude.back(); } }
-            if root.sure: Btn { height: 30px; radius: 15px; text: Claude.last ? "Gönder" : "İleri"; primary: true; clicked => { Claude.next(); } }
+            if !Claude.first: Btn { height: 30px; radius: 15px; text: Lang.en ? "Back" : "Geri"; clicked => { Claude.back(); } }
+            if root.sure: Btn { height: 30px; radius: 15px; text: Claude.last ? (Lang.en ? "Send" : "Gönder") : (Lang.en ? "Next" : "İleri"); primary: true; clicked => { Claude.next(); } }
         }
         // Each question starts at its top, and one that is over lets go of the keyboard.
         property <int> turn: Claude.turn;
@@ -3704,7 +3712,7 @@ slint::slint! {
         Text {
             x: parent.width - self.width - 14px;
             width: 44px;
-            text: root.muted ? "Kapalı" : root.level;
+            text: root.muted ? (Lang.en ? "Muted" : "Kapalı") : root.level;
             color: root.muted ? Theme.sub : Theme.txt;
             font-size: 12px;
             horizontal-alignment: right;
@@ -3714,7 +3722,7 @@ slint::slint! {
             x: 0;
             width: self.height;
             accessible-role: button;
-            accessible-label: root.name + (root.muted ? ": sesi aç" : ": sesi kapat");
+            accessible-label: root.name + (root.muted ? (Lang.en ? ": unmute" : ": sesi aç") : (Lang.en ? ": mute" : ": sesi kapat"));
             accessible-action-default => { root.flip(); }
             if root.has-icon && !root.muted: Image {
                 x: (parent.width - self.width) / 2;
@@ -3733,7 +3741,7 @@ slint::slint! {
                 d: root.muted ? "M11 5 6 9H2v6h4l5 4zM22 9l-6 6M16 9l6 6"
                     : "M11 5 6 9H2v6h4l5 4zM15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14";
             }
-            Tipper { width: parent.width; height: parent.height; text: root.muted ? "Sesi aç" : "Sesi kapat"; on: mt.has-hover || mk.has-focus; pressed: mt.pressed; }
+            Tipper { width: parent.width; height: parent.height; text: root.muted ? (Lang.en ? "Unmute" : "Sesi aç") : (Lang.en ? "Mute" : "Sesi kapat"); on: mt.has-hover || mk.has-focus; pressed: mt.pressed; }
             if mk.has-focus: FocusRing { radius: Theme.r-row; w: mute.width; h: mute.height; }
             mk := FocusScope {
                 focus-on-click: false;
@@ -3772,7 +3780,7 @@ slint::slint! {
             y: 0;
             width: parent.width;
             main: true;
-            name: "Ana ses";
+            name: Lang.en ? "Main volume" : "Ana ses";
             level: Media.vol < 0 ? 0 : Media.vol;
             muted: Media.muted;
             set(v, done) => {
@@ -3811,7 +3819,7 @@ slint::slint! {
             y: 50px;
             width: parent.width;
             height: 42px;
-            text: "Ses açan uygulama yok";
+            text: Lang.en ? "No app is playing sound" : "Ses açan uygulama yok";
             color: Theme.dim;
             font-size: 13px;
             horizontal-alignment: center;
@@ -3910,7 +3918,7 @@ slint::slint! {
             color: Theme.sub;
             font-size: 12px;
             vertical-alignment: center;
-            accessible-label: root.more + " hatırlatma daha";
+            accessible-label: root.more + (Lang.en ? " more reminders" : " hatırlatma daha");
         }
     }
 
@@ -3975,7 +3983,7 @@ slint::slint! {
                     Icon { width: 24px; height: 24px; d: RemIc.clock; tint: Theme.txt; }
                 }
                 Text {
-                    text: "Buraya bırak, zamanını seç";
+                    text: Lang.en ? "Drop it here, pick a time" : "Buraya bırak, zamanını seç";
                     color: Theme.txt;
                     font-size: 13px;
                     horizontal-alignment: center;
@@ -3988,7 +3996,7 @@ slint::slint! {
             RemHead { name: Rem.name; sub: Rem.place; link: Rem.link; plain: Rem.plain; }
             if !Rem.picking: RemField {
                 icon: Ic6.note;
-                placeholder: "Not ekle";
+                placeholder: Lang.en ? "Add a note" : "Not ekle";
                 init => { self.text = Rem.note; }
                 edited(t) => { Rem.note = t; }
                 accepted => { Rem.done(Rem.note); }
@@ -4000,7 +4008,7 @@ slint::slint! {
                 background: rt.has-hover ? Theme.key-h : Theme.tile;
                 animate background { duration: Theme.d-touch; easing: Ease.touch; }
                 accessible-role: button;
-                accessible-label: "Zaman: " + Rem.when;
+                accessible-label: (Lang.en ? "Time: " : "Zaman: ") + Rem.when;
                 accessible-action-default => { Rem.picking = true; }
                 Icon { x: 12px; width: 15px; height: 15px; d: RemIc.clock; tint: Theme.ink; }
                 Text {
@@ -4032,7 +4040,7 @@ slint::slint! {
             if Rem.picking: RemField {
                 property <string> means;
                 icon: RemIc.clock;
-                placeholder: "cuma 18:30, 20 dk, yarın akşam";
+                placeholder: Lang.en ? "friday 6:30 pm, 20 min, tomorrow evening" : "cuma 18:30, 20 dk, yarın akşam";
                 tail: 120px;
                 init => { self.focus-in(); }
                 edited(t) => { self.means = Rem.typed(t); }
@@ -4067,12 +4075,12 @@ slint::slint! {
                 spacing: 8px;
                 RemBtn {
                     height: 34px;
-                    text: Rem.editing ? "Sil" : Rem.link ? "Vazgeç" : "Rafa koy";
+                    text: Rem.editing ? (Lang.en ? "Delete" : "Sil") : Rem.link ? (Lang.en ? "Cancel" : "Vazgeç") : (Lang.en ? "To the shelf" : "Rafa koy");
                     clicked => { Rem.other(); }
                 }
                 RemBtn {
                     height: 34px;
-                    text: Rem.editing ? "Kaydet" : "Hatırlat";
+                    text: Rem.editing ? (Lang.en ? "Save" : "Kaydet") : (Lang.en ? "Remind me" : "Hatırlat");
                     primary: true;
                     clicked => { Rem.done(Rem.note); }
                 }
@@ -4085,7 +4093,7 @@ slint::slint! {
             spacing: 8px;
             add := RemField {
                 icon: RemIc.link;
-                placeholder: "Bağlantı ya da dosya yolu yapıştır";
+                placeholder: Lang.en ? "Paste a link or a file path" : "Bağlantı ya da dosya yolu yapıştır";
                 accepted => { if Rem.paste(self.text) { self.text = ""; } }
             }
             list := Scroller {
@@ -4175,7 +4183,7 @@ slint::slint! {
             y: 42px;
             width: parent.width;
             height: 60px;
-            text: "Bir bağlantıyı ya da dosyayı adanın üstüne sürükle";
+            text: Lang.en ? "Drag a link or a file onto the island" : "Bir bağlantıyı ya da dosyayı adanın üstüne sürükle";
             color: Theme.dim;
             font-size: 13px;
             horizontal-alignment: center;
@@ -4291,7 +4299,7 @@ slint::slint! {
                     }
                     q := Input {
                         horizontal-stretch: 1;
-                        placeholder: "Uygulama ara";
+                        placeholder: Lang.en ? "Search apps" : "Uygulama ara";
                         edited(t) => { Start.search(t); }
                         accepted => { Start.run(-1); }
                         // The field keeps the focus; the arrows choose in the list (left and right
@@ -4351,7 +4359,7 @@ slint::slint! {
             y: 42px;
             width: parent.width;
             height: 60px;
-            text: Start.loading ? "Uygulamalar yükleniyor…" : "Uygulama bulunamadı";
+            text: Start.loading ? (Lang.en ? "Loading apps…" : "Uygulamalar yükleniyor…") : (Lang.en ? "No apps found" : "Uygulama bulunamadı");
             color: Theme.dim;
             font-size: 13px;
             horizontal-alignment: center;
@@ -4401,9 +4409,9 @@ slint::slint! {
                 alignment: center;
                 spacing: 2px;
                 horizontal-stretch: 1;
-                Text { text: "Bildirimler"; color: Theme.txt; font-weight: 600; overflow: elide; }
+                Text { text: Lang.en ? "Notifications" : "Bildirimler"; color: Theme.txt; font-weight: 600; overflow: elide; }
                 Text {
-                    text: Notifs.last != "" ? Notifs.last : "Bildirim yok";
+                    text: Notifs.last != "" ? Notifs.last : (Lang.en ? "No notifications" : "Bildirim yok");
                     color: Theme.sub;
                     font-size: 11.5px;
                     overflow: elide;
@@ -4430,7 +4438,7 @@ slint::slint! {
         Num {
             width: parent.width;
             height: parent.height;
-            text: "%" + Math.round(SysMon.cpu);
+            text: Lang.en ? Math.round(SysMon.cpu) + "%" : "%" + Math.round(SysMon.cpu);
             font-size: 11px;
             align: 0.5;
         }
@@ -4460,8 +4468,8 @@ slint::slint! {
                         alignment: center;
                         Rectangle { width: 7px; height: 7px; border-radius: 3.5px; background: Theme.load(SysMon.cpu, #2fc7a8); }
                     }
-                    Text { text: "İşlemci"; color: Theme.sub; font-size: 11px; horizontal-stretch: 1; overflow: elide; }
-                    Num { text: "%" + Math.round(SysMon.cpu); font-size: 11px; }
+                    Text { text: Lang.en ? "Processor" : "İşlemci"; color: Theme.sub; font-size: 11px; horizontal-stretch: 1; overflow: elide; }
+                    Num { text: Lang.en ? Math.round(SysMon.cpu) + "%" : "%" + Math.round(SysMon.cpu); font-size: 11px; }
                 }
                 HorizontalLayout {
                     spacing: 4px;
@@ -4469,8 +4477,8 @@ slint::slint! {
                         alignment: center;
                         Rectangle { width: 7px; height: 7px; border-radius: 3.5px; background: Theme.load(SysMon.mem, Theme.accent); }
                     }
-                    Text { text: "Bellek"; color: Theme.sub; font-size: 11px; horizontal-stretch: 1; overflow: elide; }
-                    Num { text: "%" + Math.round(SysMon.mem); font-size: 11px; }
+                    Text { text: Lang.en ? "Memory" : "Bellek"; color: Theme.sub; font-size: 11px; horizontal-stretch: 1; overflow: elide; }
+                    Num { text: Lang.en ? Math.round(SysMon.mem) + "%" : "%" + Math.round(SysMon.mem); font-size: 11px; }
                 }
             }
         }
@@ -4555,13 +4563,13 @@ slint::slint! {
                 spacing: 8px;
                 horizontal-stretch: 1;
                 MonCard {
-                    label: "İŞLEMCİ";
+                    label: Lang.en ? "PROCESSOR" : "İŞLEMCİ";
                     value: SysMon.cpu-v;
                     sub: SysMon.cpu-sub;
                     Spark { y: parent.height * 0.48; height: parent.height * 0.52; line: SysMon.cpu-line; area: SysMon.cpu-area; tint: Theme.load(SysMon.cpu, Theme.accent); }
                 }
                 MonCard {
-                    label: "AĞ";
+                    label: Lang.en ? "NETWORK" : "AĞ";
                     value: SysMon.net-v;
                     sub: SysMon.net-sub;
                     Spark {
@@ -4579,7 +4587,7 @@ slint::slint! {
                 spacing: 8px;
                 horizontal-stretch: 1;
                 MonCard {
-                    label: "BELLEK";
+                    label: Lang.en ? "MEMORY" : "BELLEK";
                     value: SysMon.mem-v;
                     sub: SysMon.mem-sub;
                     Spark { y: parent.height * 0.48; height: parent.height * 0.52; line: SysMon.mem-line; area: SysMon.mem-area; tint: Theme.load(SysMon.mem, #2fc7a8); }
@@ -4591,14 +4599,14 @@ slint::slint! {
                     background: Theme.tile;
                     vertical-stretch: 1;
                     accessible-role: groupbox;
-                    accessible-label: "Depolama " + SysMon.disk-name + ", " + SysMon.disk-sub;
+                    accessible-label: (Lang.en ? "Storage " : "Depolama ") + SysMon.disk-name + ", " + SysMon.disk-sub;
                     VerticalLayout {
                         alignment: start;
                         padding-left: 12px;
                         padding-right: 12px;
                         padding-top: 10px;
                         spacing: 8px;
-                        Lb { text: "DEPOLAMA"; }
+                        Lb { text: Lang.en ? "STORAGE" : "DEPOLAMA"; }
                         // Name above, detail wrapped below: the middle column is too narrow for
                         // "499 GB'ın 10 GB'ı boş" next to the drive letter.
                         Text { text: SysMon.disk-name; color: Theme.txt; font-size: 12.5px; font-weight: 600; }
@@ -4635,17 +4643,17 @@ slint::slint! {
                     padding: 10px;
                     padding-left: 12px;
                     spacing: 0px;
-                    Lb { text: "EN ÇOK KULLANANLAR"; }
+                    Lb { text: Lang.en ? "TOP APPS" : "EN ÇOK KULLANANLAR"; }
                     Rectangle { height: 6px; }
                     if SysMon.rows.length == 0: Text {
-                        text: "İşlemler okunuyor…";
+                        text: Lang.en ? "Reading processes…" : "İşlemler okunuyor…";
                         color: Theme.dim;
                         font-size: 12px;
                     }
                     for r in SysMon.rows: Rectangle {
                         height: 26px;
                         accessible-role: list-item;
-                        accessible-label: r.name + ", işlemci " + r.cpu + ", bellek " + r.mem;
+                        accessible-label: r.name + (Lang.en ? ", processor " : ", işlemci ") + r.cpu + (Lang.en ? ", memory " : ", bellek ") + r.mem;
                         Rectangle {
                             x: 0;
                             y: 3px;
@@ -4698,8 +4706,8 @@ slint::slint! {
         property <bool> dnd-lit: root.data.id == "dnd" && Notifs.dnd;
         // tWide / tDnd: the short line under a wide row tile's title.
         property <string> row-sub: root.data.id == "dnd"
-            ? (Notifs.dnd-by != "" ? Notifs.dnd-by + "’ta açık" : Notifs.dnd ? "Açık" : "Kapalı")
-            : root.data.id == "start" ? "Uygulamalar ve arama" : "";
+            ? (Notifs.dnd-by != "" ? (Lang.en ? "On in " + Notifs.dnd-by : Notifs.dnd-by + "’ta açık") : Notifs.dnd ? (Lang.en ? "On" : "Açık") : (Lang.en ? "Off" : "Kapalı"))
+            : root.data.id == "start" ? (Lang.en ? "Apps and search" : "Uygulamalar ve arama") : "";
         in property <bool> current: true;
         in property <int> index;
         in property <length> radius: Theme.r-tile;
@@ -4911,9 +4919,9 @@ slint::slint! {
             }
         }
         // app.js tTimer: `el.title = 'Ayrıntılar için tıkla'` (the small tools show their name instead).
-        Tipper { width: root.width; height: root.height; text: root.data.id == "timer" ? "Ayrıntılar için tıkla"
-            : root.data.id == "monitor" ? "İşlemci ve bellek — ayrıntılar için tıkla"
-            : root.data.id == "dnd" && root.data.design != 0 ? (root.dnd-lit ? "Bildirimler adada gösterilmez" : "Tıkla: bildirimleri adada gösterme")
+        Tipper { width: root.width; height: root.height; text: root.data.id == "timer" ? (Lang.en ? "Click for details" : "Ayrıntılar için tıkla")
+            : root.data.id == "monitor" ? (Lang.en ? "Processor and memory — click for details" : "İşlemci ve bellek — ayrıntılar için tıkla")
+            : root.data.id == "dnd" && root.data.design != 0 ? (root.dnd-lit ? (Lang.en ? "Notifications stay off the island" : "Bildirimler adada gösterilmez") : (Lang.en ? "Click: keep notifications off the island" : "Tıkla: bildirimleri adada gösterme"))
             : ""; on: touch.has-hover; pressed: touch.pressed; }
         touch := TouchArea {
             mouse-cursor: MouseCursor.pointer;
@@ -5205,13 +5213,13 @@ slint::slint! {
                     if root.item.open-label != "": Rectangle { width: 2px; }
                     IconButton {
                         commands: "M10 8h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2zM4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2";
-                        tooltip: "Kopyala";
+                        tooltip: Lang.en ? "Copy" : "Kopyala";
                         glyph: 14px;
                         clicked => { Notifs.copy(root.index); }
                     }
                     IconButton {
                         commands: "M6 6l12 12M18 6L6 18";
-                        tooltip: "Kaldır";
+                        tooltip: Lang.en ? "Remove" : "Kaldır";
                         glyph: 12px;
                         clicked => { Notifs.remove(root.index); }
                     }
@@ -5302,8 +5310,8 @@ slint::slint! {
                                 }
                             }
                             Text {
-                                text: (Notifs.dnd-by != "" ? Notifs.dnd-by + " rahatsız etme modunda" : "Rahatsız etme açık")
-                                    + " · yeni bildirimler adada gösterilmez, burada birikir";
+                                text: (Notifs.dnd-by != "" ? (Lang.en ? Notifs.dnd-by + " is in do not disturb" : Notifs.dnd-by + " rahatsız etme modunda") : (Lang.en ? "Do not disturb is on" : "Rahatsız etme açık"))
+                                    + (Lang.en ? " · new notifications stay off the island and gather here" : " · yeni bildirimler adada gösterilmez, burada birikir");
                                 color: Theme.sub;
                                 font-size: 12.5px;
                                 wrap: word-wrap;
@@ -5348,14 +5356,14 @@ slint::slint! {
                 }
             }
             Text {
-                text: "Bildirim yok";
+                text: Lang.en ? "No notifications" : "Bildirim yok";
                 color: Theme.sub;
                 font-weight: 600;
                 horizontal-alignment: center;
             }
             Text {
-                text: Notifs.off ? "Windows bildirimleri kapalı · Ayarlar’dan açabilirsin"
-                    : "Gelen bildirimler burada saklanır";
+                text: Notifs.off ? (Lang.en ? "Windows notifications are off · Turn them on in Settings" : "Windows bildirimleri kapalı · Ayarlar’dan açabilirsin")
+                    : (Lang.en ? "New notifications are kept here" : "Gelen bildirimler burada saklanır");
                 color: Theme.dim;
                 font-size: 12px;
                 horizontal-alignment: center;
@@ -5371,7 +5379,7 @@ slint::slint! {
         callback pressed-key();
         height: 38px;
         accessible-role: button;
-        accessible-label: root.def.k == "BS" ? "Sil" : root.def.k == "=" ? "Hesapla" : root.def.l;
+        accessible-label: root.def.k == "BS" ? (Lang.en ? "Delete" : "Sil") : root.def.k == "=" ? (Lang.en ? "Calculate" : "Hesapla") : root.def.l;
         property <bool> h: touch.has-hover;
         property <float> s: touch.pressed ? 0.9 : 1;
         animate s { duration: touch.pressed ? Theme.d-press : Theme.d-follow; easing: touch.pressed ? Ease.touch : Ease.follow; }
@@ -5435,7 +5443,7 @@ slint::slint! {
             { l: "6", k: "6", c: "n" }, { l: "×", k: "×", c: "o" }, { l: "%", k: "%", c: "o" },
             { l: "√", k: "√(", c: "f" }, { l: "1", k: "1", c: "n" }, { l: "2", k: "2", c: "n" },
             { l: "3", k: "3", c: "n" }, { l: "−", k: "−", c: "o" }, { l: "xʸ", k: "^", c: "o" },
-            { l: "π", k: "π", c: "f" }, { l: "0", k: "0", c: "n" }, { l: ",", k: ",", c: "n" },
+            { l: "π", k: "π", c: "f" }, { l: "0", k: "0", c: "n" }, { l: Lang.en ? "." : ",", k: Lang.en ? "." : ",", c: "n" },
             { l: "ans", k: "ans", c: "f" }, { l: "+", k: "+", c: "o" }, { l: "=", k: "=", c: "q" },
         ];
         // setTimeout(() => cx.focus(), 300)
@@ -5467,7 +5475,7 @@ slint::slint! {
                         cx := Input {
                             height: 22px;
                             font-size: 14px;
-                            placeholder: "Bir işlem yaz: 80'in %12'si, 5 km to mi";
+                            placeholder: Lang.en ? "Type a sum: 12% of 80, 5 km to mi" : "Bir işlem yaz: 80'in %12'si, 5 km to mi";
                             edited(t) => { Calc.edited(t); }
                             accepted => { self.text = Calc.commit(self.text); }
                         }
@@ -5506,10 +5514,10 @@ slint::slint! {
             }
             VerticalLayout {
                 spacing: 8px;
-                Lb { text: "GEÇMİŞ"; }
+                Lb { text: Lang.en ? "HISTORY" : "GEÇMİŞ"; }
                 if Calc.hist.length == 0: Text {
                     height: 220px;
-                    text: "Sonucu saklamak için Enter’a bas";
+                    text: Lang.en ? "Press Enter to keep the result" : "Sonucu saklamak için Enter’a bas";
                     color: Theme.dim;
                     font-size: 12.5px;
                     horizontal-alignment: center;
@@ -5608,12 +5616,14 @@ slint::slint! {
 
     // vText: the last copied text, eight transforms, the result (click copies it).
     component TextPage inherits Rectangle {
-        property <[string]> names: ["BÜYÜK HARF", "küçük harf", "Baş Harfler", "Satırları kırp",
+        property <[string]> names: Lang.en
+            ? ["UPPERCASE", "lowercase", "Title Case", "Trim lines", "Sort lines", "Reverse", "Remove duplicates", "Count"]
+            : ["BÜYÜK HARF", "küçük harf", "Baş Harfler", "Satırları kırp",
             "Satırları sırala", "Ters çevir", "Tekrarları sil", "Say"];
         VerticalLayout {
             spacing: 10px;
             alignment: start;
-            OutBox { text: TextTool.has-src ? TextTool.src : "Önce bir metin kopyala."; }
+            OutBox { text: TextTool.has-src ? TextTool.src : (Lang.en ? "Copy some text first." : "Önce bir metin kopyala."); }
             Rectangle {
                 height: 2 * 34px + 8px;
                 for n[i] in root.names: Btn {
@@ -5627,7 +5637,7 @@ slint::slint! {
                 }
             }
             OutBox {
-                text: TextTool.ok ? TextTool.out : "Sonuç burada görünür. Kopyalamak için tıkla.";
+                text: TextTool.ok ? TextTool.out : (Lang.en ? "The result shows here. Click to copy it." : "Sonuç burada görünür. Kopyalamak için tıkla.");
                 dim: !TextTool.ok;
                 clickable: TextTool.ok;
                 clicked => { TextTool.copy(); }
@@ -5693,11 +5703,11 @@ slint::slint! {
                 Btn {
                     primary: true;
                     icon: Ic.pick;
-                    text: "Ekrandan seç";
+                    text: Lang.en ? "Pick from screen" : "Ekrandan seç";
                     clicked => { Colors.pick(); }
                 }
                 Text {
-                    text: "Herhangi bir piksele tıkla, renk kodu kopyalanır.";
+                    text: Lang.en ? "Click any pixel to copy its colour code." : "Herhangi bir piksele tıkla, renk kodu kopyalanır.";
                     color: Theme.dim;
                     font-size: 12.5px;
                     vertical-alignment: center;
@@ -5708,7 +5718,7 @@ slint::slint! {
                 border-radius: Theme.r-card;
                 background: Theme.tile;
                 Text {
-                    text: "Seçtiğin renkler burada görünür";
+                    text: Lang.en ? "The colours you pick show here" : "Seçtiğin renkler burada görünür";
                     color: Theme.dim;
                     font-size: 12.5px;
                     horizontal-alignment: center;
@@ -5768,7 +5778,7 @@ slint::slint! {
                                     changed shown => {
                                         if !bt.focused { bt.text = self.shown; }
                                     }
-                                    Tipper { width: parent.width; height: parent.height; text: "Süreyi yazmak için tıkla (ör. 25, 1:30 veya 1:00:00)"; on: bta.has-hover; pressed: bta.pressed; }
+                                    Tipper { width: parent.width; height: parent.height; text: Lang.en ? "Click to type the time (such as 25, 1:30 or 1:00:00)" : "Süreyi yazmak için tıkla (ör. 25, 1:30 veya 1:00:00)"; on: bta.has-hover; pressed: bta.pressed; }
                                     bta := TouchArea {
                                         mouse-cursor: MouseCursor.text;
                                         clicked => { bt.focus-in(); }
@@ -5824,16 +5834,16 @@ slint::slint! {
                     spacing: 10px;
                     VerticalLayout {
                         alignment: center;
-                        IconButton { commands: Ic.minus; tooltip: "−1 dk"; glyph: 18px; clicked => { Tmr.adjust(-1); } }
+                        IconButton { commands: Ic.minus; tooltip: Lang.en ? "−1 min" : "−1 dk"; glyph: 18px; clicked => { Tmr.adjust(-1); } }
                     }
-                    RoundBtn { label: "Başlat / duraklat"; playing: Tmr.running; clicked => { Tmr.toggle(); } }
+                    RoundBtn { label: Lang.en ? "Start / pause" : "Başlat / duraklat"; playing: Tmr.running; clicked => { Tmr.toggle(); } }
                     VerticalLayout {
                         alignment: center;
-                        IconButton { commands: Ic.plus; tooltip: "+1 dk"; glyph: 18px; clicked => { Tmr.adjust(1); } }
+                        IconButton { commands: Ic.plus; tooltip: Lang.en ? "+1 min" : "+1 dk"; glyph: 18px; clicked => { Tmr.adjust(1); } }
                     }
                     VerticalLayout {
                         alignment: center;
-                        IconButton { commands: Ic.undo; tooltip: "Sıfırla"; glyph: 16px; clicked => { Tmr.reset(); } }
+                        IconButton { commands: Ic.undo; tooltip: Lang.en ? "Reset" : "Sıfırla"; glyph: 16px; clicked => { Tmr.reset(); } }
                     }
                 }
             }
@@ -5841,7 +5851,7 @@ slint::slint! {
                 spacing: 6px;
                 alignment: start;
                 Rectangle { height: 0px; }
-                Lb { text: "HAZIR SÜRELER"; }
+                Lb { text: Lang.en ? "PRESETS" : "HAZIR SÜRELER"; }
                 Rectangle {
                     height: 2 * 30px + 6px;
                     for m[i] in root.presets: Chip {
@@ -5850,23 +5860,23 @@ slint::slint! {
                         width: (parent.width - 3 * 6px) / 4;
                         height: 30px;
                         font-size: 12.5px;
-                        text: m + " dk";
+                        text: m + (Lang.en ? " min" : " dk");
                         on: Tmr.preset == m;
                         clicked => { Tmr.preset-set(m); }
                     }
                 }
                 Rectangle { height: 0px; }
-                Lb { text: "ETİKET"; }
+                Lb { text: Lang.en ? "LABEL" : "ETİKET"; }
                 tl := Field {
-                    placeholder: "Ör. Çay demlensin";
+                    placeholder: Lang.en ? "Such as Brew the tea" : "Ör. Çay demlensin";
                     init => { self.text = Tmr.label; }
                     edited(t) => { self.text = Tmr.label-edited(t); }
                 }
                 Rectangle { height: 0px; }
-                Lb { text: "SEÇENEKLER"; }
-                SwitchLine { min-height: 28px; text: "Bitince ses çal"; on: Tmr.sound; toggled => { Tmr.opt(0); } }
-                SwitchLine { min-height: 28px; text: "Bildirim göster"; on: Tmr.notify; toggled => { Tmr.opt(1); } }
-                SwitchLine { min-height: 28px; text: "Bitince yeniden başlat"; on: Tmr.repeat; toggled => { Tmr.opt(2); } }
+                Lb { text: Lang.en ? "OPTIONS" : "SEÇENEKLER"; }
+                SwitchLine { min-height: 28px; text: Lang.en ? "Play a sound at the end" : "Bitince ses çal"; on: Tmr.sound; toggled => { Tmr.opt(0); } }
+                SwitchLine { min-height: 28px; text: Lang.en ? "Show a notification" : "Bildirim göster"; on: Tmr.notify; toggled => { Tmr.opt(1); } }
+                SwitchLine { min-height: 28px; text: Lang.en ? "Start again at the end" : "Bitince yeniden başlat"; on: Tmr.repeat; toggled => { Tmr.opt(2); } }
             }
         }
     }
@@ -5889,20 +5899,20 @@ slint::slint! {
                     spacing: 10px;
                     VerticalLayout {
                         alignment: center;
-                        IconButton { commands: Ic.undo; tooltip: "Sıfırla"; glyph: 16px; clicked => { Tmr.sw-reset(); } }
+                        IconButton { commands: Ic.undo; tooltip: Lang.en ? "Reset" : "Sıfırla"; glyph: 16px; clicked => { Tmr.sw-reset(); } }
                     }
-                    RoundBtn { label: "Başlat / durdur"; playing: Tmr.sw-running; clicked => { Tmr.sw-toggle(); } }
+                    RoundBtn { label: Lang.en ? "Start / stop" : "Başlat / durdur"; playing: Tmr.sw-running; clicked => { Tmr.sw-toggle(); } }
                     VerticalLayout {
                         alignment: center;
-                        Btn { text: "Tur"; icon: Ic.flag; enabled: Tmr.sw-running; clicked => { Tmr.sw-lap(); } }
+                        Btn { text: Lang.en ? "Lap" : "Tur"; icon: Ic.flag; enabled: Tmr.sw-running; clicked => { Tmr.sw-lap(); } }
                     }
                 }
             }
             VerticalLayout {
                 spacing: 6px;
-                Lb { text: "TURLAR"; }
+                Lb { text: Lang.en ? "LAPS" : "TURLAR"; }
                 if Tmr.laps.length == 0: Text {
-                    text: "Ara süre kaydetmek için “Tur”a bas";
+                    text: Lang.en ? "Press “Lap” to keep a split time" : "Ara süre kaydetmek için “Tur”a bas";
                     color: Theme.dim;
                     font-size: 12.5px;
                 }
@@ -6056,7 +6066,7 @@ slint::slint! {
                         }
                     }
                     Text {
-                        text: Qr.state == 2 ? "Metin bir QR kod için çok uzun" : "Başlamak için bir bağlantı yapıştır";
+                        text: Qr.state == 2 ? (Lang.en ? "The text is too long for a QR code" : "Metin bir QR kod için çok uzun") : (Lang.en ? "Paste a link to begin" : "Başlamak için bir bağlantı yapıştır");
                         color: Theme.sub;
                         font-size: 12.5px;
                         horizontal-alignment: center;
@@ -6070,7 +6080,7 @@ slint::slint! {
                     txt := Field {
                         height: 36px;
                         radius: Theme.r-field;
-                        placeholder: "Bir bağlantı yapıştır veya herhangi bir metin yaz";
+                        placeholder: Lang.en ? "Paste a link or type any text" : "Bir bağlantı yapıştır veya herhangi bir metin yaz";
                         init => { self.text = Qr.text; }
                         edited(t) => { Qr.text-edited(t); }
                     }
@@ -6078,7 +6088,7 @@ slint::slint! {
                         alignment: center;
                         IconButton {
                             commands: Ic.clip;
-                            tooltip: "Panodan yapıştır";
+                            tooltip: Lang.en ? "Paste from the clipboard" : "Panodan yapıştır";
                             clicked => { txt.text = Qr.paste(); }
                         }
                     }
@@ -6095,53 +6105,53 @@ slint::slint! {
                         width: parent.width - 10px;
                         spacing: 6px;
                         alignment: start;
-                        Lb { text: "STİL"; opacity: sc.soft(self.y, self.height); }
+                        Lb { text: Lang.en ? "STYLE" : "STİL"; opacity: sc.soft(self.y, self.height); }
                         QrChips {
                             opacity: sc.soft(self.y, self.height);
                             key: "style";
                             cur: Qr.style;
-                            list: [{ v: "dots", l: "Nokta" }, { v: "liquid", l: "Akışkan" }, { v: "lines", l: "Çizgi" },
-                                { v: "rounded", l: "Yuvarlak" }, { v: "square", l: "Kare" }];
+                            list: [{ v: "dots", l: Lang.en ? "Dots" : "Nokta" }, { v: "liquid", l: Lang.en ? "Liquid" : "Akışkan" }, { v: "lines", l: Lang.en ? "Lines" : "Çizgi" },
+                                { v: "rounded", l: Lang.en ? "Round" : "Yuvarlak" }, { v: "square", l: Lang.en ? "Square" : "Kare" }];
                         }
                         Rectangle { height: 0px; }
-                        Lb { text: "KÖŞELER"; opacity: sc.soft(self.y, self.height); }
+                        Lb { text: Lang.en ? "CORNERS" : "KÖŞELER"; opacity: sc.soft(self.y, self.height); }
                         QrChips {
                             opacity: sc.soft(self.y, self.height);
                             key: "corners";
                             cur: Qr.corners;
-                            list: [{ v: "round", l: "Yuvarlak" }, { v: "circle", l: "Daire" }, { v: "leaf", l: "Yaprak" },
-                                { v: "square", l: "Kare" }];
+                            list: [{ v: "round", l: Lang.en ? "Round" : "Yuvarlak" }, { v: "circle", l: Lang.en ? "Circle" : "Daire" }, { v: "leaf", l: Lang.en ? "Leaf" : "Yaprak" },
+                                { v: "square", l: Lang.en ? "Square" : "Kare" }];
                         }
                         Rectangle { height: 0px; }
-                        Lb { text: "RENK"; opacity: sc.soft(self.y, self.height); }
+                        Lb { text: Lang.en ? "COLOUR" : "RENK"; opacity: sc.soft(self.y, self.height); }
                         HorizontalLayout {
                             padding-left: 10px;
                             padding-right: 10px;
                             padding-top: 6px;
                             padding-bottom: 6px;
                             alignment: space-between;
-                            QrColor { value: "#111111"; fill: #111111; name: "Siyah"; on: Qr.color == self.value; clicked => { Qr.set("color", self.value); } }
-                            QrColor { value: "#e8710a"; fill: #e8710a; name: "Turuncu"; on: Qr.color == self.value; clicked => { Qr.set("color", self.value); } }
-                            QrColor { value: "#a11cbf"; fill: #a11cbf; name: "Mor"; on: Qr.color == self.value; clicked => { Qr.set("color", self.value); } }
-                            QrColor { value: "#1e88e5"; fill: rgb(30, 136, 229); name: "Mavi"; on: Qr.color == self.value; clicked => { Qr.set("color", self.value); } }
-                            QrColor { value: "#0f9d58"; fill: #0f9d58; name: "Yeşil"; on: Qr.color == self.value; clicked => { Qr.set("color", self.value); } }
-                            QrColor { value: "grad"; fill: @linear-gradient(135deg, #e2620c 0%, #c41e3a 100%); name: "Gün batımı"; on: Qr.color == self.value; clicked => { Qr.set("color", self.value); } }
+                            QrColor { value: "#111111"; fill: #111111; name: Lang.en ? "Black" : "Siyah"; on: Qr.color == self.value; clicked => { Qr.set("color", self.value); } }
+                            QrColor { value: "#e8710a"; fill: #e8710a; name: Lang.en ? "Orange" : "Turuncu"; on: Qr.color == self.value; clicked => { Qr.set("color", self.value); } }
+                            QrColor { value: "#a11cbf"; fill: #a11cbf; name: Lang.en ? "Purple" : "Mor"; on: Qr.color == self.value; clicked => { Qr.set("color", self.value); } }
+                            QrColor { value: "#1e88e5"; fill: rgb(30, 136, 229); name: Lang.en ? "Blue" : "Mavi"; on: Qr.color == self.value; clicked => { Qr.set("color", self.value); } }
+                            QrColor { value: "#0f9d58"; fill: #0f9d58; name: Lang.en ? "Green" : "Yeşil"; on: Qr.color == self.value; clicked => { Qr.set("color", self.value); } }
+                            QrColor { value: "grad"; fill: @linear-gradient(135deg, #e2620c 0%, #c41e3a 100%); name: Lang.en ? "Sunset" : "Gün batımı"; on: Qr.color == self.value; clicked => { Qr.set("color", self.value); } }
                         }
                         Rectangle { height: 0px; }
-                        Lb { text: "ARKA PLAN"; opacity: sc.soft(self.y, self.height); }
+                        Lb { text: Lang.en ? "BACKGROUND" : "ARKA PLAN"; opacity: sc.soft(self.y, self.height); }
                         QrChips {
                             opacity: sc.soft(self.y, self.height);
                             key: "bg";
                             cur: Qr.bg;
-                            list: [{ v: "white", l: "Beyaz" }, { v: "cream", l: "Krem" }, { v: "night", l: "Gece" },
-                                { v: "clear", l: "Şeffaf" }];
+                            list: [{ v: "white", l: Lang.en ? "White" : "Beyaz" }, { v: "cream", l: Lang.en ? "Cream" : "Krem" }, { v: "night", l: Lang.en ? "Night" : "Gece" },
+                                { v: "clear", l: Lang.en ? "Clear" : "Şeffaf" }];
                         }
                         Rectangle { height: 0px; }
-                        Lb { text: "ETİKET"; opacity: sc.soft(self.y, self.height); }
+                        Lb { text: Lang.en ? "LABEL" : "ETİKET"; opacity: sc.soft(self.y, self.height); }
                         Field {
                             opacity: sc.soft(self.y, self.height);
                             height: 32px;
-                            placeholder: "Etiket, ör. Ziyaret için okut";
+                            placeholder: Lang.en ? "Label, such as Scan to visit" : "Etiket, ör. Ziyaret için okut";
                             init => { self.text = Qr.label; }
                             edited(t) => { self.text = Qr.label-edited(t); }
                         }
@@ -6150,7 +6160,7 @@ slint::slint! {
                 // .qact
                 HorizontalLayout {
                     spacing: 8px;
-                    Btn { height: 36px; horizontal-stretch: 1; primary: true; icon: Ic.copy; text: "Kopyala"; enabled: Qr.state == 1; clicked => { Qr.copy(); } }
+                    Btn { height: 36px; horizontal-stretch: 1; primary: true; icon: Ic.copy; text: Lang.en ? "Copy" : "Kopyala"; enabled: Qr.state == 1; clicked => { Qr.copy(); } }
                     Btn { height: 36px; horizontal-stretch: 1; icon: Ic.down; text: "PNG"; enabled: Qr.state == 1; clicked => { Qr.save-png(); } }
                     Btn {
                         height: 36px;
@@ -6175,7 +6185,7 @@ slint::slint! {
                 Image { width: 40px; height: 40px; source: Wx.icon; }
             }
             Text {
-                text: Wx.state == 1 ? Wx.msg : "Yükleniyor…";
+                text: Wx.state == 1 ? Wx.msg : (Lang.en ? "Loading…" : "Yükleniyor…");
                 color: Theme.dim;
                 font-size: 12px;
                 horizontal-alignment: center;
@@ -6273,7 +6283,7 @@ slint::slint! {
                             IconButton {
                                 commands: Ic.refresh;
                                 glyph: 14px;
-                                tooltip: "Konumu otomatik bul";
+                                tooltip: Lang.en ? "Find my location" : "Konumu otomatik bul";
                                 clicked => { Wx.auto(); }
                             }
                         }
@@ -6392,7 +6402,7 @@ slint::slint! {
                             padding-top: 8px;
                             padding-bottom: 8px;
                             Text {
-                                text: Wx.res == 2 ? "Bulunamadı" : "Arama yapılamadı";
+                                text: Wx.res == 2 ? (Lang.en ? "Not found" : "Bulunamadı") : (Lang.en ? "The search failed" : "Arama yapılamadı");
                                 color: Theme.dim;
                                 font-size: 12px;
                             }
@@ -6493,7 +6503,7 @@ slint::slint! {
                             width: parent.width;
                             height: parent.height;
                             font-size: 15px;
-                            placeholder: "100 usd to try";
+                            placeholder: Lang.en ? "100 usd to eur" : "100 usd to try";
                             init => { self.text = Fx.q; }
                             edited(t) => { Fx.edited(t); }
                             // Enter copies the rounded number.
@@ -6523,7 +6533,7 @@ slint::slint! {
                             height: 30px;
                             visible: Fx.has;
                             accessible-role: button;
-                            accessible-label: "Sonucu kopyala";
+                            accessible-label: Lang.en ? "Copy the result" : "Sonucu kopyala";
                             property <float> s: ct.pressed ? 0.86 : 1;
                             animate s { duration: ct.pressed ? Theme.d-press : Theme.d-follow; easing: ct.pressed ? Ease.touch : Ease.follow; }
                             Rectangle {
@@ -6541,7 +6551,7 @@ slint::slint! {
                                 d: Ic.copy;
                                 tint: ct.has-hover ? Theme.txt : Theme.sub;
                             }
-                            Tipper { width: parent.width; height: parent.height; text: "Sonucu kopyala"; on: ct.has-hover; pressed: ct.pressed; }
+                            Tipper { width: parent.width; height: parent.height; text: Lang.en ? "Copy the result" : "Sonucu kopyala"; on: ct.has-hover; pressed: ct.pressed; }
                             ct := TouchArea {
                                 mouse-cursor: MouseCursor.pointer;
                                 clicked => { Fx.copy(); }
@@ -6746,7 +6756,7 @@ slint::slint! {
             padding: 2px;
             LselBtn {
                 d: "M15 5l-7 7 7 7";
-                label: "Önceki dil";
+                label: Lang.en ? "Previous language" : "Önceki dil";
                 clicked => { root.cycle(-1); }
             }
             Rectangle {
@@ -6759,7 +6769,7 @@ slint::slint! {
                 HorizontalLayout {
                     alignment: center;
                     if root.auto: Text {
-                        text: "Algıla";
+                        text: Lang.en ? "Detect" : "Algıla";
                         color: Theme.sub;
                         font-weight: 500;
                         vertical-alignment: center;
@@ -6779,7 +6789,7 @@ slint::slint! {
             }
             LselBtn {
                 d: "M9 5l7 7-7 7";
-                label: "Sonraki dil";
+                label: Lang.en ? "Next language" : "Sonraki dil";
                 clicked => { root.cycle(1); }
             }
         }
@@ -6818,7 +6828,7 @@ slint::slint! {
                         width: 36px;
                         height: 36px;
                         accessible-role: button;
-                        accessible-label: "Dilleri değiştir";
+                        accessible-label: Lang.en ? "Swap the languages" : "Dilleri değiştir";
                         border-radius: 18px;
                         background: sw.has-hover ? Theme.tile-h : Theme.tile;
                         animate background { duration: Theme.d-touch; easing: Ease.touch; }
@@ -6831,7 +6841,7 @@ slint::slint! {
                             height: 16px * parent.s;
                             d: "M7 4 3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7";
                         }
-                        Tipper { width: parent.width; height: parent.height; text: "Dilleri değiştir"; on: sw.has-hover; pressed: sw.pressed; }
+                        Tipper { width: parent.width; height: parent.height; text: Lang.en ? "Swap the languages" : "Dilleri değiştir"; on: sw.has-hover; pressed: sw.pressed; }
                         sw := TouchArea {
                             mouse-cursor: MouseCursor.pointer;
                             clicked => { Tr.swap(); }
@@ -6867,7 +6877,7 @@ slint::slint! {
                         if tin.text == "" && tin.preedit-text == "": Text {
                             y: 0;
                             width: parent.width;
-                            text: "Çevrilecek metni yaz veya yapıştır";
+                            text: Lang.en ? "Type or paste text to translate" : "Çevrilecek metni yaz veya yapıştır";
                             color: Theme.dim;
                             font-size: 16px;
                             wrap: word-wrap;
@@ -6941,7 +6951,7 @@ slint::slint! {
                         y: parent.height - self.height - 10px;
                         height: 30px;
                         radius: 15px;
-                        text: Tr.copied ? "Kopyalandı" : "Kopyala";
+                        text: Tr.copied ? (Lang.en ? "Copied" : "Kopyalandı") : (Lang.en ? "Copy" : "Kopyala");
                         clicked => { Tr.copy(); }
                     }
                 }
@@ -7034,7 +7044,7 @@ slint::slint! {
             bar := Rectangle {
                 horizontal-stretch: 1;
                 accessible-role: slider;
-                accessible-label: "Ses";
+                accessible-label: Lang.en ? "Volume" : "Ses";
                 accessible-value: root.v;
                 accessible-value-minimum: 0;
                 accessible-value-maximum: 100;
@@ -7088,13 +7098,13 @@ slint::slint! {
                     x: 0;
                     width: self.height;
                     accessible-role: button;
-                    accessible-label: "Sesi kapat / aç";
+                    accessible-label: Lang.en ? "Mute / unmute" : "Sesi kapat / aç";
                     accessible-action-default => { self.flip(); }
                     function flip() {
                         Media.muted = !Media.muted;
                         Media.mute(Media.muted);
                     }
-                    Tipper { width: parent.width; height: parent.height; text: "Sesi kapat / aç"; on: mt.has-hover || mk.has-focus; pressed: mt.pressed; }
+                    Tipper { width: parent.width; height: parent.height; text: Lang.en ? "Mute / unmute" : "Sesi kapat / aç"; on: mt.has-hover || mk.has-focus; pressed: mt.pressed; }
                     if mk.has-focus: FocusRing { radius: mute.height / 2; w: mute.width; h: mute.height; }
                     mk := FocusScope {
                         focus-on-click: false;
@@ -7142,7 +7152,7 @@ slint::slint! {
         width: 40px;
         height: 40px;
         accessible-role: button;
-        accessible-label: "Oynat / duraklat";
+        accessible-label: Lang.en ? "Play / pause" : "Oynat / duraklat";
         property <float> s: touch.pressed ? 0.88 : touch.has-hover ? 1.06 : 1;
         animate s { duration: touch.pressed ? Theme.d-press : Theme.d-follow; easing: touch.pressed ? Ease.touch : Ease.follow; }
         Rectangle {
@@ -7166,7 +7176,7 @@ slint::slint! {
             weight: 3;
             tint: Theme.panel-2.with-alpha(1);
         }
-        Tipper { width: root.width; height: root.height; text: "Oynat / duraklat"; on: touch.has-hover; pressed: touch.pressed; }
+        Tipper { width: root.width; height: root.height; text: Lang.en ? "Play / pause" : "Oynat / duraklat"; on: touch.has-hover; pressed: touch.pressed; }
         touch := TouchArea {
             mouse-cursor: MouseCursor.pointer;
             clicked => { root.clicked(); }
@@ -7219,7 +7229,7 @@ slint::slint! {
             x: 0;
             y: 0;
             height: 28px;
-            text: "Sırada";
+            text: Lang.en ? "Up next" : "Sırada";
             color: Theme.sub;
             font-size: 12.5px;
             font-weight: 600;
@@ -7248,7 +7258,7 @@ slint::slint! {
             alignment: center;
             spacing: 12px;
             Text {
-                text: Song.note != "" ? Song.note : "Sıra alınıyor…";
+                text: Song.note != "" ? Song.note : (Lang.en ? "Getting the queue…" : "Sıra alınıyor…");
                 color: Theme.sub;
                 font-size: 13px;
                 horizontal-alignment: center;
@@ -7256,7 +7266,7 @@ slint::slint! {
             }
             if Song.again: HorizontalLayout {
                 alignment: center;
-                Btn { text: "İzin ver"; primary: true; clicked => { Song.allow(); } }
+                Btn { text: Lang.en ? "Allow" : "İzin ver"; primary: true; clicked => { Song.allow(); } }
             }
         }
     }
@@ -7323,7 +7333,7 @@ slint::slint! {
             q := RemField {
                 vertical-stretch: 0;
                 icon: "M5 7l5 5-5 5M12 17h7";
-                placeholder: "Uygulama, hesap, 10 dk çay, yarın 15:00 dişçi…";
+                placeholder: Lang.en ? "App, sum, 10 min tea, tomorrow 3 pm dentist…" : "Uygulama, hesap, 10 dk çay, yarın 15:00 dişçi…";
                 edited(t) => {
                     list.content-y = 0;
                     Cmd.edited(t);
@@ -7459,7 +7469,7 @@ slint::slint! {
             q := RemField {
                 vertical-stretch: 0;
                 icon: Ic6.search;
-                placeholder: "Şarkı ara";
+                placeholder: Lang.en ? "Search songs" : "Şarkı ara";
                 edited(t) => {
                     list.content-y = 0;
                     Song.edited(t);
@@ -7525,7 +7535,7 @@ slint::slint! {
                                 background: qt.has-hover ? Theme.key-h : transparent;
                                 Icon { x: 7px; y: 7px; width: 18px; height: 18px; d: "M3 6h11M3 12h11M3 18h7M18 12v8M14 16h8"; tint: Theme.txt; }
                             }
-                            Tipper { width: parent.width; height: parent.height; text: "Sıraya ekle (Shift+Enter)"; on: qt.has-hover; pressed: qt.pressed; }
+                            Tipper { width: parent.width; height: parent.height; text: Lang.en ? "Add to the queue (Shift+Enter)" : "Sıraya ekle (Shift+Enter)"; on: qt.has-hover; pressed: qt.pressed; }
                             qt := TouchArea {
                                 mouse-cursor: MouseCursor.pointer;
                                 clicked => { q.focus-in(); Song.queue(i); }
@@ -7539,7 +7549,7 @@ slint::slint! {
             y: 42px;
             width: parent.width;
             height: 46px;
-            text: Song.note != "" ? Song.note : "Aranıyor…";
+            text: Song.note != "" ? Song.note : (Lang.en ? "Searching…" : "Aranıyor…");
             color: Theme.sub;
             font-size: 13px;
             horizontal-alignment: center;
@@ -7580,9 +7590,9 @@ slint::slint! {
             spacing: 8px;
             SpotifyStep {
                 n: "✓";
-                text: "Spotify bağlı";
-                sub: "Her yerden Ctrl+Alt+S ile ya da Medya sayfasından şarkı ara";
-                Btn { text: "Bağlantıyı kes"; clicked => { Song.unlink(); } }
+                text: Lang.en ? "Spotify is connected" : "Spotify bağlı";
+                sub: Lang.en ? "Search songs with Ctrl+Alt+S from anywhere, or on the Media page" : "Her yerden Ctrl+Alt+S ile ya da Medya sayfasından şarkı ara";
+                Btn { text: Lang.en ? "Disconnect" : "Bağlantıyı kes"; clicked => { Song.unlink(); } }
             }
         }
         if !Song.linked: VerticalLayout {
@@ -7590,15 +7600,15 @@ slint::slint! {
             spacing: 8px;
             SpotifyStep {
                 n: "1";
-                text: "Spotify’da ücretsiz bir uygulama kaydı aç";
-                sub: "Ad ve açıklama serbest; “Web API” kutusunu işaretle";
-                Btn { text: "Sayfayı aç"; clicked => { Song.dev-page(); } }
+                text: Lang.en ? "Register a free app at Spotify" : "Spotify’da ücretsiz bir uygulama kaydı aç";
+                sub: Lang.en ? "Any name and description; tick the “Web API” box" : "Ad ve açıklama serbest; “Web API” kutusunu işaretle";
+                Btn { text: Lang.en ? "Open the page" : "Sayfayı aç"; clicked => { Song.dev-page(); } }
             }
             SpotifyStep {
                 n: "2";
-                text: "“Redirect URIs” alanına bu adresi ekle";
+                text: Lang.en ? "Add this address under “Redirect URIs”" : "“Redirect URIs” alanına bu adresi ekle";
                 sub: Song.address;
-                Btn { text: "Kopyala"; clicked => { Song.copy-address(); } }
+                Btn { text: Lang.en ? "Copy" : "Kopyala"; clicked => { Song.copy-address(); } }
             }
             HorizontalLayout {
                 // The number stands in line with those of the cards above.
@@ -7607,19 +7617,19 @@ slint::slint! {
                 Text { width: 12px; text: "3"; color: Theme.sub; font-weight: 600; vertical-alignment: center; }
                 id := Field {
                     horizontal-stretch: 1;
-                    placeholder: "Kaydın “Client ID” değerini yapıştır";
+                    placeholder: Lang.en ? "Paste the app’s “Client ID”" : "Kaydın “Client ID” değerini yapıştır";
                     accepted => { if !Song.linking { Song.link(self.text); } }
                 }
                 Btn {
                     horizontal-stretch: 0;
-                    text: Song.linking ? "Vazgeç" : "Bağlan";
+                    text: Song.linking ? (Lang.en ? "Cancel" : "Vazgeç") : (Lang.en ? "Connect" : "Bağlan");
                     primary: !Song.linking;
                     clicked => { if Song.linking { Song.cancel(); } else { Song.link(id.text); } }
                 }
             }
             Text {
                 text: Song.link-note != "" ? Song.link-note
-                    : "Spotify Premium gerekir. Girişi tarayıcında Spotify’ın kendi sayfasında yaparsın; Nesos şifreni görmez. Aradığın kelimeler yalnızca Spotify’a gider.";
+                    : (Lang.en ? "Needs Spotify Premium. You sign in on Spotify’s own page in your browser; Nesos never sees your password. What you search for goes only to Spotify." : "Spotify Premium gerekir. Girişi tarayıcında Spotify’ın kendi sayfasında yaparsın; Nesos şifreni görmez. Aradığın kelimeler yalnızca Spotify’a gider.");
                 color: Song.link-note != "" ? Theme.txt : Theme.dim;
                 font-size: 12px;
                 wrap: word-wrap;
@@ -7654,7 +7664,7 @@ slint::slint! {
                     }
                 }
                 Text {
-                    text: "Çalan bir şey yok. Herhangi bir uygulamada müzik başlat.";
+                    text: Lang.en ? "Nothing is playing. Start music in any app." : "Çalan bir şey yok. Herhangi bir uygulamada müzik başlat.";
                     color: Theme.dim;
                     horizontal-alignment: center;
                 }
@@ -7699,7 +7709,7 @@ slint::slint! {
                             border-radius: 12px * parent.s;
                         }
                         accessible-role: button;
-                        accessible-label: "Çaldığı yerde aç";
+                        accessible-label: Lang.en ? "Open where it plays" : "Çaldığı yerde aç";
                         accessible-action-default => { Media.show(); }
                         if cover-keys.has-focus: FocusRing { radius: 12px; w: 108px; h: 108px; }
                         cover-keys := FocusScope {
@@ -7777,7 +7787,7 @@ slint::slint! {
                     VerticalLayout {
                         alignment: center;
                         RoundButton {
-                            label: "Önceki";
+                            label: Lang.en ? "Previous" : "Önceki";
                             d: "M6 5v14"; weight: 2.2;
                             solid: "M19 5l-10 7 10 7z";
                             icon: 16px;
@@ -7788,7 +7798,7 @@ slint::slint! {
                     VerticalLayout {
                         alignment: center;
                         RoundButton {
-                            label: "Sonraki";
+                            label: Lang.en ? "Next" : "Sonraki";
                             d: "M18 5v14"; weight: 2.2;
                             solid: "M5 5l10 7-10 7z";
                             icon: 16px;
@@ -7831,7 +7841,7 @@ slint::slint! {
                     triggered => { lyr.free = false; }
                 }
                 if Lyr.lines.length == 0: Text {
-                    text: "Bu şarkının sözleri bulunamadı";
+                    text: Lang.en ? "No lyrics found for this song" : "Bu şarkının sözleri bulunamadı";
                     color: Theme.sub;
                     horizontal-alignment: center;
                     vertical-alignment: center;
@@ -8075,7 +8085,7 @@ slint::slint! {
                     d: Ic.x;
                     tint: Theme.dim;
                 }
-                Tipper { width: parent.width; height: parent.height; text: "Kaldır"; on: xr.has-hover; pressed: xr.pressed; }
+                Tipper { width: parent.width; height: parent.height; text: Lang.en ? "Remove" : "Kaldır"; on: xr.has-hover; pressed: xr.pressed; }
                 xr := TouchArea {
                     mouse-cursor: MouseCursor.pointer;
                     clicked => { Cal.remove(root.r.id); }
@@ -8164,7 +8174,7 @@ slint::slint! {
                             alignment: center;
                             IconButton {
                                 commands: "M15 5l-7 7 7 7";
-                                tooltip: "Önceki ay";
+                                tooltip: Lang.en ? "Previous month" : "Önceki ay";
                                 glyph: 14px;
                                 clicked => { Cal.month-step(-1); }
                             }
@@ -8173,7 +8183,7 @@ slint::slint! {
                             alignment: center;
                             IconButton {
                                 commands: "M9 5l7 7-7 7";
-                                tooltip: "Sonraki ay";
+                                tooltip: Lang.en ? "Next month" : "Sonraki ay";
                                 glyph: 14px;
                                 clicked => { Cal.month-step(1); }
                             }
@@ -8183,7 +8193,7 @@ slint::slint! {
                     cg := Rectangle {
                         property <length> cw: (self.width - 22px) / 7;
                         height: 19px + 6 * 34px;
-                        for h[i] in ["Pt", "Sa", "Ça", "Pe", "Cu", "Ct", "Pz"]: Text {
+                        for h[i] in Lang.en ? ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"] : ["Pt", "Sa", "Ça", "Pe", "Cu", "Ct", "Pz"]: Text {
                             x: 22px + i * parent.cw;
                             y: 0;
                             width: parent.cw;
@@ -8285,12 +8295,12 @@ slint::slint! {
                         alignment: start;
                         for r in Cal.rows: CalLine { r: r; opacity: list.soft(self.y, self.height); }
                         if Cal.rows.length == 0: Text {
-                            text: "Plan yok";
+                            text: Lang.en ? "No plans" : "Plan yok";
                             color: Theme.dim;
                             font-size: 12.5px;
                         }
                         if Cal.up.length > 0: Lb {
-                            text: "Yaklaşanlar";
+                            text: Lang.en ? "Coming up" : "Yaklaşanlar";
                             height: 24px;
                             vertical-alignment: bottom;
                         }
@@ -8303,7 +8313,7 @@ slint::slint! {
                     padding-top: 8px;
                     evin := Field {
                         horizontal-stretch: 1;
-                        placeholder: "Ekle: yarın 15:00 dişçi";
+                        placeholder: Lang.en ? "Add: tomorrow 3 pm dentist" : "Ekle: yarın 15:00 dişçi";
                         accepted => { if Cal.add(self.text) { self.text = ""; } }
                         // The time that was copied along with a day; the name is still missing.
                         init => {
@@ -8319,7 +8329,7 @@ slint::slint! {
                             width: 34px;
                             height: 34px;
                             accessible-role: button;
-                            accessible-label: "Etkinlik ekle";
+                            accessible-label: Lang.en ? "Add event" : "Etkinlik ekle";
                             property <float> s: ag.pressed ? 0.88 : 1;
                             animate s { duration: ag.pressed ? Theme.d-press : Theme.d-follow; easing: ag.pressed ? Ease.touch : Ease.follow; }
                             Rectangle {
@@ -8338,7 +8348,7 @@ slint::slint! {
                                 d: Ic.plus;
                                 tint: Theme.on-accent;
                             }
-                            Tipper { width: parent.width; height: parent.height; text: "Etkinlik ekle"; on: ag.has-hover; pressed: ag.pressed; }
+                            Tipper { width: parent.width; height: parent.height; text: Lang.en ? "Add event" : "Etkinlik ekle"; on: ag.has-hover; pressed: ag.pressed; }
                             ag := TouchArea {
                                 mouse-cursor: MouseCursor.pointer;
                                 clicked => {
@@ -8372,9 +8382,9 @@ slint::slint! {
                     VerticalLayout {
                         alignment: center;
                         horizontal-stretch: 1;
-                        Text { text: "Windows Takvimi"; color: Theme.txt; font-weight: 600; overflow: elide; }
+                        Text { text: Lang.en ? "Windows Calendar" : "Windows Takvimi"; color: Theme.txt; font-weight: 600; overflow: elide; }
                         Text {
-                            text: "Windows’a eklediğin Outlook, Microsoft ve diğer hesaplar";
+                            text: Lang.en ? "The Outlook, Microsoft and other accounts you added to Windows" : "Windows’a eklediğin Outlook, Microsoft ve diğer hesaplar";
                             color: Theme.dim;
                             font-size: 11.5px;
                             overflow: elide;
@@ -8392,7 +8402,7 @@ slint::slint! {
                         alignment: center;
                         Switch {
                             on: Cal.win-on;
-                            label: "Windows Takvimi";
+                            label: Lang.en ? "Windows Calendar" : "Windows Takvimi";
                             toggled => { Cal.win-toggle(); }
                         }
                     }
@@ -8439,7 +8449,7 @@ slint::slint! {
                                 alignment: center;
                                 IconButton {
                                     commands: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13";
-                                    tooltip: "Kaldır";
+                                    tooltip: Lang.en ? "Remove" : "Kaldır";
                                     glyph: 15px;
                                     clicked => { Cal.feed-remove(i); }
                                 }
@@ -8448,14 +8458,14 @@ slint::slint! {
                     }
                 }
             }
-            Lb { text: "Takvim bağlantısı ekle"; height: 20px; vertical-alignment: bottom; vertical-stretch: 0; }
+            Lb { text: Lang.en ? "Add a calendar link" : "Takvim bağlantısı ekle"; height: 20px; vertical-alignment: bottom; vertical-stretch: 0; }
             HorizontalLayout {
                 vertical-stretch: 0;
                 spacing: 8px;
-                fname := Field { width: 130px; placeholder: "Ad (ör. İş)"; }
+                fname := Field { width: 130px; placeholder: Lang.en ? "Name (such as Work)" : "Ad (ör. İş)"; }
                 furl := Field {
                     horizontal-stretch: 1;
-                    placeholder: "iCal / ICS bağlantısı (https:// veya webcal://)";
+                    placeholder: Lang.en ? "iCal / ICS link (https:// or webcal://)" : "iCal / ICS bağlantısı (https:// veya webcal://)";
                     accepted => {
                         if Cal.feed-add(fname.text, self.text) {
                             fname.text = "";
@@ -8465,7 +8475,7 @@ slint::slint! {
                 }
                 Btn {
                     horizontal-stretch: 0;
-                    text: "Ekle";
+                    text: Lang.en ? "Add" : "Ekle";
                     icon: Ic.plus;
                     primary: true;
                     clicked => {
@@ -8478,8 +8488,14 @@ slint::slint! {
             }
             // .chelp: bold labels in --sub, the parts to look for in italics
             StyledText {
-                text: Theme.dark
-                    ? @markdown("<font color=\"#ffffffa3\">**Google Takvim:**</font> Ayarlar → takvimin → “Takvimi entegre et” → *iCal biçimindeki gizli adres*. "
+                text: Lang.en
+                    ? (Theme.dark ? @markdown("<font color=\"#ffffffa3\">**Google Calendar:**</font> Settings → your calendar → “Integrate calendar” → *Secret address in iCal format*. "
+                    "<font color=\"#ffffffa3\">**Outlook:**</font> Settings → Calendar → Shared calendars → Publish a calendar → the *ICS* link. "
+                    "The link stays on this PC; calendars are only read.")
+                    : @markdown("<font color=\"#0000009e\">**Google Calendar:**</font> Settings → your calendar → “Integrate calendar” → *Secret address in iCal format*. "
+                    "<font color=\"#0000009e\">**Outlook:**</font> Settings → Calendar → Shared calendars → Publish a calendar → the *ICS* link. "
+                    "The link stays on this PC; calendars are only read."))
+                    : Theme.dark ? @markdown("<font color=\"#ffffffa3\">**Google Takvim:**</font> Ayarlar → takvimin → “Takvimi entegre et” → *iCal biçimindeki gizli adres*. "
                     "<font color=\"#ffffffa3\">**Outlook:**</font> Ayarlar → Takvim → Paylaşılan takvimler → Takvim yayımla → *ICS* bağlantısı. "
                     "Bağlantı yalnızca bu bilgisayarda saklanır; takvimler sadece okunur.")
                     : @markdown("<font color=\"#0000009e\">**Google Takvim:**</font> Ayarlar → takvimin → “Takvimi entegre et” → *iCal biçimindeki gizli adres*. "
@@ -8493,7 +8509,7 @@ slint::slint! {
                 vertical-stretch: 0;
                 spacing: 10px;
                 Text {
-                    text: "Hatırlatma";
+                    text: Lang.en ? "Reminder" : "Hatırlatma";
                     color: Theme.sub;
                     font-size: 12.5px;
                     vertical-alignment: center;
@@ -8501,7 +8517,7 @@ slint::slint! {
                 VerticalLayout {
                     alignment: center;
                     Seg {
-                        items: ["Kapalı", "5 dk", "10 dk", "15 dk", "30 dk"];
+                        items: Lang.en ? ["Off", "5 min", "10 min", "15 min", "30 min"] : ["Kapalı", "5 dk", "10 dk", "15 dk", "30 dk"];
                         sel: Cal.remind;
                         chosen(i) => { Cal.remind-set(i); }
                     }
@@ -8509,7 +8525,7 @@ slint::slint! {
                 Rectangle { horizontal-stretch: 1; }
                 Btn {
                     horizontal-stretch: 0;
-                    text: "Şimdi eşitle";
+                    text: Lang.en ? "Sync now" : "Şimdi eşitle";
                     icon: Ic.refresh;
                     clicked => { Cal.sync(); }
                 }
@@ -8555,7 +8571,7 @@ slint::slint! {
         in property <bool> auto-update;
         // The update button in the settings header (app.js #supd): label, tooltip (the error),
         // highlighted when an update is ready, disabled while checking / downloading.
-        in property <string> upd-label: "Güncellemeleri denetle";
+        in property <string> upd-label: Lang.en ? "Check for updates" : "Güncellemeleri denetle";
         in property <string> upd-tip;
         in property <bool> upd-ready;
         in property <bool> upd-busy;
@@ -8572,6 +8588,7 @@ slint::slint! {
         in property <bool> smooth-notifs;
         in property <bool> smooth-shots;
         in property <string> version;
+        in property <int> language;
         // key as stored in state.json ("theme", "accentMode", ...), option index
         callback choose(string, int);
         // key as stored in state.json ("hoverOpen", ...)
@@ -8705,56 +8722,64 @@ slint::slint! {
                             padding-top: 10px;
                             padding-bottom: 4px;
                             alignment: start;
-                            Lb { text: "GÖRÜNÜM"; }
+                            Lb { text: Lang.en ? "LOOK" : "GÖRÜNÜM"; }
                             Rectangle { height: 4px; }
                             SegLine {
                                 focus-in(t, h) => { root.reveal(t, h); }
-                                text: "Tema";
-                                items: ["Otomatik", "Koyu", "Açık"];
+                                text: Lang.en ? "Theme" : "Tema";
+                                items: Lang.en ? ["Auto", "Dark", "Light"] : ["Otomatik", "Koyu", "Açık"];
                                 sel: Prefs.theme;
                                 chosen(i) => { Prefs.choose("theme", i); }
                             }
                             SegLine {
                                 focus-in(t, h) => { root.reveal(t, h); }
-                                text: "Vurgu rengi";
-                                items: ["Windows", "Duvar kağıdı", "Özel"];
+                                text: Lang.en ? "Accent colour" : "Vurgu rengi";
+                                items: Lang.en ? ["Windows", "Wallpaper", "Custom"] : ["Windows", "Duvar kağıdı", "Özel"];
                                 sel: Prefs.accent-mode;
                                 chosen(i) => { Prefs.choose("accentMode", i); }
                             }
                             SegLine {
                                 focus-in(t, h) => { root.reveal(t, h); }
-                                text: "Görünüm şekli";
-                                items: ["Çentik", "Kapsül"];
+                                text: Lang.en ? "Shape" : "Görünüm şekli";
+                                items: Lang.en ? ["Notch", "Capsule"] : ["Çentik", "Kapsül"];
                                 sel: Prefs.shape;
                                 chosen(i) => { Prefs.choose("shape", i); }
                             }
                             SegLine {
                                 focus-in(t, h) => { root.reveal(t, h); }
-                                text: "Boyut";
-                                items: ["%88", "%100", "%114", "%130"];
+                                text: Lang.en ? "Size" : "Boyut";
+                                items: Lang.en ? ["88%", "100%", "114%", "130%"] : ["%88", "%100", "%114", "%130"];
                                 sel: Prefs.island-size;
                                 chosen(i) => { Prefs.choose("islandSize", i); }
                             }
                             SegLine {
                                 focus-in(t, h) => { root.reveal(t, h); }
-                                text: "Konum";
-                                items: ["Sol", "Orta", "Sağ"];
+                                text: Lang.en ? "Language" : "Dil";
+                                // (a language is called what it calls itself)
+                                items: [Lang.en ? "System" : "Sistem", "Türkçe", "English"];
+                                sel: Prefs.language;
+                                chosen(i) => { Prefs.choose("language", i); }
+                            }
+                            SegLine {
+                                focus-in(t, h) => { root.reveal(t, h); }
+                                text: Lang.en ? "Position" : "Konum";
+                                items: Lang.en ? ["Left", "Centre", "Right"] : ["Sol", "Orta", "Sağ"];
                                 sel: Prefs.position;
                                 chosen(i) => { Prefs.choose("position", i); }
                             }
-                            SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; text: "Üzerine gelince aç"; on: Prefs.hover-open; toggled => { Prefs.toggle("hoverOpen"); } }
-                            SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; tip: "Açıkken saat ve pil görünür. Kapalıyken imleç üst kenara gelene kadar gizlenir."; text: "Her zaman göster"; on: Prefs.always-show; toggled => { Prefs.toggle("alwaysShow"); } }
+                            SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; text: Lang.en ? "Open on hover" : "Üzerine gelince aç"; on: Prefs.hover-open; toggled => { Prefs.toggle("hoverOpen"); } }
+                            SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; tip: Lang.en ? "On: shows the time and battery. Off: hides until the cursor reaches the top edge." : "Açıkken saat ve pil görünür. Kapalıyken imleç üst kenara gelene kadar gizlenir."; text: Lang.en ? "Always show" : "Her zaman göster"; on: Prefs.always-show; toggled => { Prefs.toggle("alwaysShow"); } }
                             Rectangle { height: 8px; }
-                            Lb { text: "ADADA GÖSTER"; }
+                            Lb { text: Lang.en ? "SHOW ON THE ISLAND" : "ADADA GÖSTER"; }
                             Rectangle { height: 4px; }
-                            SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; tip: "Bir uygulama kamerayı ya da mikrofonu kullanırken adada yeşil/turuncu nokta"; text: "Kamera ve mikrofon göstergesi"; on: Prefs.privacy; toggled => { Prefs.toggle("privacy"); } }
-                            SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; tip: "İndirilenler klasörüne inen dosyalar ve Gezgin'deki kopyalamalar"; text: "İndirme ve kopyalama ilerlemesi"; on: Prefs.progress; toggled => { Prefs.toggle("progress"); } }
-                            SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; tip: "Bluetooth kulaklık bağlanınca adı ve pil seviyesi"; text: "Bluetooth kulaklık bilgisi"; on: Prefs.bt-info; toggled => { Prefs.toggle("btInfo"); } }
-                            SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; tip: "Bir şey kopyalandığında adada kısa bir not (içerik gösterilmez)"; text: "Kopyalama bildirimi"; on: Prefs.copy-note; toggled => { Prefs.toggle("copyNote"); } }
-                            SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; tip: "Kopyalanan tarih, fiyat, bağlantı, renk ya da yabancı metin için adada tek düğme"; text: "Akıllı kopya"; on: Prefs.smart-copy; toggled => { Prefs.toggle("smartCopy"); } }
-                            SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; tip: "Win+Shift+S ile ekran görüntüsü alınca adada önizleme: metni çıkar, rafa ekle, telefona gönder, sürükle"; text: "Ekran görüntüsü kısayolları"; on: Prefs.shot-island; toggled => { Prefs.toggle("shotIsland"); } }
-                            SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; tip: "Ana ekranın solunda o anki hava durumu (Open-Meteo)"; text: "Hava durumu kartı"; on: Prefs.weather; toggled => { Prefs.toggle("weather"); } }
-                            if Claude.here: SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; tip: "Claude Code çalışırken adanın yanında bir balon: durumu, izin istekleri ve soruları. Bunun için Claude’un ayar dosyasına kanca eklenir, kapatınca silinir"; text: "Claude durumu"; on: Claude.enabled; toggled => { Claude.switch(); } }
+                            SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; tip: Lang.en ? "A green/orange dot while an app uses the camera or the microphone" : "Bir uygulama kamerayı ya da mikrofonu kullanırken adada yeşil/turuncu nokta"; text: Lang.en ? "Camera and microphone dot" : "Kamera ve mikrofon göstergesi"; on: Prefs.privacy; toggled => { Prefs.toggle("privacy"); } }
+                            SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; tip: Lang.en ? "Files arriving in Downloads and copies in Explorer" : "İndirilenler klasörüne inen dosyalar ve Gezgin'deki kopyalamalar"; text: Lang.en ? "Download and copy progress" : "İndirme ve kopyalama ilerlemesi"; on: Prefs.progress; toggled => { Prefs.toggle("progress"); } }
+                            SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; tip: Lang.en ? "Its name and battery when Bluetooth headphones connect" : "Bluetooth kulaklık bağlanınca adı ve pil seviyesi"; text: Lang.en ? "Bluetooth headphone info" : "Bluetooth kulaklık bilgisi"; on: Prefs.bt-info; toggled => { Prefs.toggle("btInfo"); } }
+                            SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; tip: Lang.en ? "A short note on the island when something is copied (never what it is)" : "Bir şey kopyalandığında adada kısa bir not (içerik gösterilmez)"; text: Lang.en ? "Copy notice" : "Kopyalama bildirimi"; on: Prefs.copy-note; toggled => { Prefs.toggle("copyNote"); } }
+                            SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; tip: Lang.en ? "One button on the island for a copied date, price, link, colour or foreign text" : "Kopyalanan tarih, fiyat, bağlantı, renk ya da yabancı metin için adada tek düğme"; text: Lang.en ? "Smart copy" : "Akıllı kopya"; on: Prefs.smart-copy; toggled => { Prefs.toggle("smartCopy"); } }
+                            SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; tip: Lang.en ? "A preview on the island after Win+Shift+S: get the text, keep it on the shelf, send it to the phone, drag it" : "Win+Shift+S ile ekran görüntüsü alınca adada önizleme: metni çıkar, rafa ekle, telefona gönder, sürükle"; text: Lang.en ? "Screenshot shortcuts" : "Ekran görüntüsü kısayolları"; on: Prefs.shot-island; toggled => { Prefs.toggle("shotIsland"); } }
+                            SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; tip: Lang.en ? "The weather now, left on the main page (Open-Meteo)" : "Ana ekranın solunda o anki hava durumu (Open-Meteo)"; text: Lang.en ? "Weather card" : "Hava durumu kartı"; on: Prefs.weather; toggled => { Prefs.toggle("weather"); } }
+                            if Claude.here: SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; tip: Lang.en ? "A bubble next to the island while Claude Code works: its state, permission requests and questions. This adds hooks to Claude’s settings file; turning it off removes them" : "Claude Code çalışırken adanın yanında bir balon: durumu, izin istekleri ve soruları. Bunun için Claude’un ayar dosyasına kanca eklenir, kapatınca silinir"; text: Lang.en ? "Claude status" : "Claude durumu"; on: Claude.enabled; toggled => { Claude.switch(); } }
                         }
                     }
                     SetBox {
@@ -8765,44 +8790,44 @@ slint::slint! {
                             padding-top: 10px;
                             padding-bottom: 4px;
                             alignment: start;
-                            Lb { text: "DAVRANIŞ"; }
+                            Lb { text: Lang.en ? "BEHAVIOUR" : "DAVRANIŞ"; }
                             Rectangle { height: 4px; }
-                            SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; text: "Her zaman üstte"; on: Prefs.on-top; toggled => { Prefs.toggle("onTop"); } }
-                            SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; text: "Çalan şarkıyı göster"; on: Prefs.mini; toggled => { Prefs.toggle("mini"); } }
-                            SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; tip: "Şarkı adı ve sanatçı lrclib.net'e gönderilir"; text: "Senkron şarkı sözleri"; on: Prefs.lyrics; toggled => { Prefs.toggle("lyrics"); } }
+                            SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; text: Lang.en ? "Always on top" : "Her zaman üstte"; on: Prefs.on-top; toggled => { Prefs.toggle("onTop"); } }
+                            SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; text: Lang.en ? "Show the playing song" : "Çalan şarkıyı göster"; on: Prefs.mini; toggled => { Prefs.toggle("mini"); } }
+                            SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; tip: Lang.en ? "The song’s name and artist are sent to lrclib.net" : "Şarkı adı ve sanatçı lrclib.net'e gönderilir"; text: Lang.en ? "Synced lyrics" : "Senkron şarkı sözleri"; on: Prefs.lyrics; toggled => { Prefs.toggle("lyrics"); } }
                             HorizontalLayout {
                                 min-height: 30px;
                                 spacing: 6px;
-                                Text { text: "Spotify’da şarkı arama"; color: Theme.txt; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                                Text { text: Lang.en ? "Song search on Spotify" : "Spotify’da şarkı arama"; color: Theme.txt; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
                                 VerticalLayout {
                                     alignment: center;
                                     Btn {
                                         height: 26px;
                                         radius: 13px;
-                                        text: Song.linked ? "Bağlı" : "Bağla";
+                                        text: Song.linked ? (Lang.en ? "Connected" : "Bağlı") : (Lang.en ? "Connect" : "Bağla");
                                         clicked => { root.go-spotify(); }
                                     }
                                 }
                             }
-                            SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; tip: "Çalan şarkının baslarıyla kapalı hapın altında kapak renginde hafif bir ışık atar; ses kaydedilmez"; text: "Bas dalgası"; on: Prefs.bass; toggled => { Prefs.toggle("bass"); } }
-                            SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; text: "Başlangıçta aç"; on: Prefs.login; toggled => { Prefs.toggle("login"); } }
-                            SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; tip: "Oyun veya video tam ekrandayken adayı gizler"; text: "Tam ekranda gizle"; on: Prefs.hide-fullscreen; toggled => { Prefs.toggle("hideFullscreen"); } }
-                            SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; tip: "Windows bildirimlerini adada gösterir (içerik bilgisayardan çıkmaz)"; text: "Bildirimleri göster"; on: Prefs.notifs; toggled => { Prefs.toggle("notifs"); } }
-                            SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; tip: "Windows'ta Rahatsız etme / Odak açıldığında Nesos da sessize geçer"; text: "Windows'un rahatsız etme modunu izle"; on: Prefs.dnd-win; toggled => { Prefs.toggle("dndWin"); } }
-                            SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; text: "Ses / parlaklık göstergesi"; on: Prefs.osd; toggled => { Prefs.toggle("osd"); } }
-                            SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; tip: "Medya kartı ana ekranın sağında sabit durur; kapalıyken diğer kutular gibi sayfalarda yer alır"; text: "Medyayı sağa sabitle"; on: Prefs.media-pin; toggled => { Prefs.toggle("mediaPin"); } }
-                            SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; tip: "Yeni sürümü GitHub'dan arka planda indirir, uygulama kapanınca kurar"; text: "Otomatik güncelle"; on: Prefs.auto-update; toggled => { Prefs.toggle("autoUpdate"); } }
-                            SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; text: "Zamanlayıcıyı adada göster"; on: Prefs.timer-pill; toggled => { Prefs.toggle("timerPill"); } }
-                            SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; tip: "Her yerden Ctrl+Alt+M ile Notlar'da yeni bir not açar"; text: "Hızlı not kısayolu (Ctrl+Alt+M)"; on: Prefs.quick-note-key; toggled => { Prefs.toggle("quickNoteKey"); } }
-                            SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; tip: "Uygulama aç, hesapla, zamanlayıcı kur, hatırlat, not al: her yerden Ctrl+Alt+K"; text: "Komut çubuğu (Ctrl+Alt+K)"; on: Prefs.command-key; toggled => { Prefs.toggle("commandKey"); } }
+                            SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; tip: Lang.en ? "A soft light in the cover’s colour pulses under the closed island with the song’s bass; no sound is recorded" : "Çalan şarkının baslarıyla kapalı hapın altında kapak renginde hafif bir ışık atar; ses kaydedilmez"; text: Lang.en ? "Bass glow" : "Bas dalgası"; on: Prefs.bass; toggled => { Prefs.toggle("bass"); } }
+                            SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; text: Lang.en ? "Start with Windows" : "Başlangıçta aç"; on: Prefs.login; toggled => { Prefs.toggle("login"); } }
+                            SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; tip: Lang.en ? "Hides the island while a game or video is full screen" : "Oyun veya video tam ekrandayken adayı gizler"; text: Lang.en ? "Hide in full screen" : "Tam ekranda gizle"; on: Prefs.hide-fullscreen; toggled => { Prefs.toggle("hideFullscreen"); } }
+                            SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; tip: Lang.en ? "Shows Windows notifications on the island (they never leave this PC)" : "Windows bildirimlerini adada gösterir (içerik bilgisayardan çıkmaz)"; text: Lang.en ? "Show notifications" : "Bildirimleri göster"; on: Prefs.notifs; toggled => { Prefs.toggle("notifs"); } }
+                            SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; tip: Lang.en ? "Nesos goes quiet when Do not disturb / Focus is on in Windows" : "Windows'ta Rahatsız etme / Odak açıldığında Nesos da sessize geçer"; text: Lang.en ? "Follow Windows’ do not disturb" : "Windows'un rahatsız etme modunu izle"; on: Prefs.dnd-win; toggled => { Prefs.toggle("dndWin"); } }
+                            SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; text: Lang.en ? "Volume / brightness indicator" : "Ses / parlaklık göstergesi"; on: Prefs.osd; toggled => { Prefs.toggle("osd"); } }
+                            SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; tip: Lang.en ? "The media card stays on the right of the main page; when off it sits on the pages like other tiles" : "Medya kartı ana ekranın sağında sabit durur; kapalıyken diğer kutular gibi sayfalarda yer alır"; text: Lang.en ? "Pin media to the right" : "Medyayı sağa sabitle"; on: Prefs.media-pin; toggled => { Prefs.toggle("mediaPin"); } }
+                            SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; tip: Lang.en ? "Downloads a new version from GitHub in the background and installs it when the app closes" : "Yeni sürümü GitHub'dan arka planda indirir, uygulama kapanınca kurar"; text: Lang.en ? "Update automatically" : "Otomatik güncelle"; on: Prefs.auto-update; toggled => { Prefs.toggle("autoUpdate"); } }
+                            SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; text: Lang.en ? "Show the timer on the island" : "Zamanlayıcıyı adada göster"; on: Prefs.timer-pill; toggled => { Prefs.toggle("timerPill"); } }
+                            SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; tip: Lang.en ? "Ctrl+Alt+M opens a new note from anywhere" : "Her yerden Ctrl+Alt+M ile Notlar'da yeni bir not açar"; text: Lang.en ? "Quick note key (Ctrl+Alt+M)" : "Hızlı not kısayolu (Ctrl+Alt+M)"; on: Prefs.quick-note-key; toggled => { Prefs.toggle("quickNoteKey"); } }
+                            SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; tip: Lang.en ? "Open apps, calculate, set timers and reminders, take notes: Ctrl+Alt+K from anywhere" : "Uygulama aç, hesapla, zamanlayıcı kur, hatırlat, not al: her yerden Ctrl+Alt+K"; text: Lang.en ? "Command bar (Ctrl+Alt+K)" : "Komut çubuğu (Ctrl+Alt+K)"; on: Prefs.command-key; toggled => { Prefs.toggle("commandKey"); } }
                             if Prefs.smooth-here: Rectangle { height: 8px; }
                             if Prefs.smooth-here: Lb { text: "SMOOTH"; }
                             if Prefs.smooth-here: Rectangle { height: 4px; }
-                            if Prefs.smooth-here: SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; tip: "Tema, vurgu rengi, saydamlık, boyut ve hareket Smooth'un ayarlarından okunur"; text: "Görünümü Smooth’tan al"; on: Prefs.smooth-look; toggled => { Prefs.toggle("smoothLook"); } }
-                            if Prefs.smooth-here: SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; tip: "Smooth'ta rahatsız etme açıldığında Nesos da sessize geçer"; text: "Smooth’un rahatsız etme modunu izle"; on: Prefs.smooth-dnd; toggled => { Prefs.toggle("smoothDnd"); } }
-                            if Prefs.smooth-here: SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; tip: "Smooth açıkken ses seviyesini o gösterir; bunu açarsan ada da gösterir"; text: "Ses göstergesi adada da çıksın"; on: Prefs.smooth-osd; toggled => { Prefs.toggle("smoothOsd"); } }
-                            if Prefs.smooth-here: SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; tip: "Kapalıyken bildirimler yalnızca Smooth'ta çıkar; geçmişi Nesos yine tutar"; text: "Bildirimler adada da çıksın"; on: Prefs.smooth-notifs; toggled => { Prefs.toggle("smoothNotifs"); } }
-                            if Prefs.smooth-here: SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; tip: "Kapalıyken yeni ekran görüntüsü yalnızca Smooth'ta çıkar"; text: "Ekran görüntüsü adada da çıksın"; on: Prefs.smooth-shots; toggled => { Prefs.toggle("smoothShots"); } }
+                            if Prefs.smooth-here: SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; tip: Lang.en ? "Theme, accent, transparency, size and motion come from Smooth’s settings" : "Tema, vurgu rengi, saydamlık, boyut ve hareket Smooth'un ayarlarından okunur"; text: Lang.en ? "Take the look from Smooth" : "Görünümü Smooth’tan al"; on: Prefs.smooth-look; toggled => { Prefs.toggle("smoothLook"); } }
+                            if Prefs.smooth-here: SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; tip: Lang.en ? "Nesos goes quiet when Smooth’s do not disturb is on" : "Smooth'ta rahatsız etme açıldığında Nesos da sessize geçer"; text: Lang.en ? "Follow Smooth’s do not disturb" : "Smooth’un rahatsız etme modunu izle"; on: Prefs.smooth-dnd; toggled => { Prefs.toggle("smoothDnd"); } }
+                            if Prefs.smooth-here: SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; tip: Lang.en ? "Smooth shows the volume while it runs; turn this on for the island to show it too" : "Smooth açıkken ses seviyesini o gösterir; bunu açarsan ada da gösterir"; text: Lang.en ? "Volume on the island too" : "Ses göstergesi adada da çıksın"; on: Prefs.smooth-osd; toggled => { Prefs.toggle("smoothOsd"); } }
+                            if Prefs.smooth-here: SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; tip: Lang.en ? "When off, notifications show only in Smooth; Nesos still keeps the history" : "Kapalıyken bildirimler yalnızca Smooth'ta çıkar; geçmişi Nesos yine tutar"; text: Lang.en ? "Notifications on the island too" : "Bildirimler adada da çıksın"; on: Prefs.smooth-notifs; toggled => { Prefs.toggle("smoothNotifs"); } }
+                            if Prefs.smooth-here: SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; tip: Lang.en ? "When off, a new screenshot shows only in Smooth" : "Kapalıyken yeni ekran görüntüsü yalnızca Smooth'ta çıkar"; text: Lang.en ? "Screenshots on the island too" : "Ekran görüntüsü adada da çıksın"; on: Prefs.smooth-shots; toggled => { Prefs.toggle("smoothShots"); } }
                         }
                     }
                 }
@@ -8814,25 +8839,25 @@ slint::slint! {
                     spacing: 6px;
                     SetBtn {
                         horizontal-stretch: 1;
-                        text: "Kutuları düzenle";
+                        text: Lang.en ? "Edit tiles" : "Kutuları düzenle";
                         icon: "M5 3h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM15 3h4a2 2 0 0 1 2 2v1a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM15 10h4a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2zM5 13h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2z";
                         clicked => { Edit.start(); }
                     }
                     SetBtn {
                         horizontal-stretch: 1;
-                        text: "Düzeni sıfırla";
+                        text: Lang.en ? "Reset the layout" : "Düzeni sıfırla";
                         icon: Ic.undo;
                         clicked => { Prefs.reset-layout(); }
                     }
                     SetBtn {
                         horizontal-stretch: 1;
-                        text: "Panoyu temizle";
+                        text: Lang.en ? "Clear the clipboard" : "Panoyu temizle";
                         icon: "M7 20h13M5 16l9-11 6 5-8 10H8z";
                         clicked => { Prefs.clear-clips(); }
                     }
                     SetBtn {
                         horizontal-stretch: 1;
-                        text: "Çıkış";
+                        text: Lang.en ? "Quit" : "Çıkış";
                         icon: "M12 3v9M6.5 6.5a7.5 7.5 0 1 0 11 0";
                         warn: true;
                         clicked => { Prefs.quit(); }
@@ -8980,7 +9005,7 @@ slint::slint! {
                 if e.kind == PointerEventKind.up { root.end-size(); }
             }
             moved => { root.try-size(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y, 0); }
-            Tipper { width: parent.width; height: parent.height; text: "Boyutlandırmak için sürükle"; on: rs-e.has-hover; pressed: rs-e.pressed; }
+            Tipper { width: parent.width; height: parent.height; text: Lang.en ? "Drag to resize" : "Boyutlandırmak için sürükle"; on: rs-e.has-hover; pressed: rs-e.pressed; }
             Rectangle {
                 x: 4px;
                 y: (parent.height - self.height) / 2;
@@ -9003,7 +9028,7 @@ slint::slint! {
                 if e.kind == PointerEventKind.up { root.end-size(); }
             }
             moved => { root.try-size(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y, 1); }
-            Tipper { width: parent.width; height: parent.height; text: "Boyutlandırmak için sürükle"; on: rs-s.has-hover; pressed: rs-s.pressed; }
+            Tipper { width: parent.width; height: parent.height; text: Lang.en ? "Drag to resize" : "Boyutlandırmak için sürükle"; on: rs-s.has-hover; pressed: rs-s.pressed; }
             Rectangle {
                 x: (parent.width - self.width) / 2;
                 y: 4px;
@@ -9025,7 +9050,7 @@ slint::slint! {
                 if e.kind == PointerEventKind.up { root.end-size(); }
             }
             moved => { root.try-size(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y, 2); }
-            Tipper { width: parent.width; height: parent.height; text: "Boyutlandırmak için sürükle"; on: rs-se.has-hover; pressed: rs-se.pressed; }
+            Tipper { width: parent.width; height: parent.height; text: Lang.en ? "Drag to resize" : "Boyutlandırmak için sürükle"; on: rs-se.has-hover; pressed: rs-se.pressed; }
             Path {
                 x: 1px;
                 y: 1px;
@@ -9067,7 +9092,7 @@ slint::slint! {
             drop-shadow-offset-y: 2px;
             drop-shadow-color: #00000059;
             accessible-role: button;
-            accessible-label: root.data.name + " kaldır";
+            accessible-label: Lang.en ? "Remove " + root.data.name : root.data.name + " kaldır";
             property <float> s: rmt.pressed ? 0.85 : rmt.has-hover ? 1.15 : 1;
             animate s { duration: Theme.d-follow; easing: Ease.follow; }
             Icon {
@@ -9079,7 +9104,7 @@ slint::slint! {
                 tint: Theme.panel-2;
                 weight: 2.4;
             }
-            Tipper { width: parent.width; height: parent.height; text: root.data.name + " kaldır"; on: rmt.has-hover; pressed: rmt.pressed; }
+            Tipper { width: parent.width; height: parent.height; text: Lang.en ? "Remove " + root.data.name : root.data.name + " kaldır"; on: rmt.has-hover; pressed: rmt.pressed; }
             rmt := TouchArea {
                 mouse-cursor: MouseCursor.pointer;
                 clicked => { Edit.hide(root.data.id); }
@@ -9132,7 +9157,7 @@ slint::slint! {
                     x: 4px;
                     y: 0;
                     height: Board.lbl;
-                    text: p.spare ? "Yeni sayfa" : "Sayfa " + p.n;
+                    text: p.spare ? (Lang.en ? "New page" : "Yeni sayfa") : (Lang.en ? "Page " : "Sayfa ") + p.n;
                     color: p.spare ? Theme.ink : Theme.sub;
                     font-size: 11.5px;
                     font-weight: 600;
@@ -9142,7 +9167,7 @@ slint::slint! {
                         x: parent.preferred-width + 4px;
                         y: 0;
                         height: parent.height;
-                        text: p.spare ? "· kutuyu buraya sürükle" : "· " + p.count + " kutu";
+                        text: p.spare ? (Lang.en ? "· drag a tile here" : "· kutuyu buraya sürükle") : "· " + p.count + (Lang.en ? (p.count == 1 ? " tile" : " tiles") : " kutu");
                         color: Theme.dim;
                         font-size: 11.5px;
                         vertical-alignment: center;
@@ -9159,7 +9184,7 @@ slint::slint! {
                     background: self.over ? Theme.accent.with-alpha(0.06) : transparent;
                     animate background { duration: Theme.d-touch; easing: Ease.touch; }
                     if p.count == 0: Text {
-                        text: "Kutuları buraya sürükle";
+                        text: Lang.en ? "Drag tiles here" : "Kutuları buraya sürükle";
                         color: Theme.dim;
                         horizontal-alignment: center;
                         vertical-alignment: center;
@@ -9240,7 +9265,7 @@ slint::slint! {
         width: hl.preferred-width;
         border-radius: 15px;
         accessible-role: button;
-        accessible-label: root.c.name + " ekle";
+        accessible-label: Lang.en ? "Add " + root.c.name : root.c.name + " ekle";
         property <float> s: ht.pressed ? 0.94 : 1;
         animate s { duration: ht.pressed ? Theme.d-press : Theme.d-follow; easing: ht.pressed ? Ease.touch : Ease.follow; }
         Rectangle {
@@ -9273,7 +9298,7 @@ slint::slint! {
                 reject
             }
         }
-        Tipper { width: parent.width; height: parent.height; text: "Bu sayfaya ekle"; on: ht.has-hover || hk.has-focus; pressed: ht.pressed; }
+        Tipper { width: parent.width; height: parent.height; text: Lang.en ? "Add to this page" : "Bu sayfaya ekle"; on: ht.has-hover || hk.has-focus; pressed: ht.pressed; }
         ht := TouchArea {
             mouse-cursor: MouseCursor.pointer;
             clicked => { root.clicked(); }
@@ -9360,7 +9385,7 @@ slint::slint! {
             background: Shelf.over ? Theme.tile : transparent;
             animate border-color, background { duration: Theme.d-touch; easing: Ease.touch; }
             Text {
-                text: "Dosyaları el altında tutmak için buraya bırak";
+                text: Lang.en ? "Drop files here to keep them at hand" : "Dosyaları el altında tutmak için buraya bırak";
                 color: Theme.dim;
                 font-size: 12.5px;
                 horizontal-alignment: center;
@@ -9542,12 +9567,12 @@ slint::slint! {
                     overflow: elide;
                 }
                 Rectangle { height: 7px; }
-                if Shelf.info.size != "": ShelfFact { label: "Boyut"; value: Shelf.info.size; }
-                if Shelf.info.modified != "": ShelfFact { label: "Değiştirilme"; value: Shelf.info.modified; }
-                if Shelf.info.added != "": ShelfFact { label: "Rafa eklendi"; value: Shelf.info.added; }
-                if Shelf.info.dims != "": ShelfFact { label: "Çözünürlük"; value: Shelf.info.dims; }
+                if Shelf.info.size != "": ShelfFact { label: Lang.en ? "Size" : "Boyut"; value: Shelf.info.size; }
+                if Shelf.info.modified != "": ShelfFact { label: Lang.en ? "Modified" : "Değiştirilme"; value: Shelf.info.modified; }
+                if Shelf.info.added != "": ShelfFact { label: Lang.en ? "Added" : "Rafa eklendi"; value: Shelf.info.added; }
+                if Shelf.info.dims != "": ShelfFact { label: Lang.en ? "Resolution" : "Çözünürlük"; value: Shelf.info.dims; }
                 if Shelf.info.folder != "": ShelfFact {
-                    label: "Konum";
+                    label: Lang.en ? "Location" : "Konum";
                     value: Shelf.info.folder;
                     tip: Shelf.info.folder != Shelf.info.folder-full ? Shelf.info.folder-full : "";
                 }
@@ -9561,28 +9586,28 @@ slint::slint! {
                 if !Shelf.info.missing: Btn {
                     horizontal-stretch: 1;
                     primary: true;
-                    text: "Aç";
+                    text: Lang.en ? "Open" : "Aç";
                     clicked => { Shelf.open(Shelf.sel); }
                 }
                 if !Shelf.info.missing: IconButton {
                     width: 34px;
                     height: 34px;
                     commands: Ic.folder;
-                    tooltip: "Konumu aç";
+                    tooltip: Lang.en ? "Open the folder" : "Konumu aç";
                     clicked => { Shelf.reveal(Shelf.sel); }
                 }
                 if !Shelf.info.missing: IconButton {
                     width: 34px;
                     height: 34px;
                     commands: Ic7.phone;
-                    tooltip: "Telefona gönder";
+                    tooltip: Lang.en ? "Send to phone" : "Telefona gönder";
                     clicked => { Shelf.share(Shelf.sel); }
                 }
                 if !Shelf.info.missing: IconButton {
                     width: 34px;
                     height: 34px;
                     commands: Ic6.trash;
-                    tooltip: "Raftan kaldır";
+                    tooltip: Lang.en ? "Take off the shelf" : "Raftan kaldır";
                     clicked => { Shelf.remove(Shelf.sel); }
                 }
                 // A missing file can only go.
@@ -9590,7 +9615,7 @@ slint::slint! {
                     horizontal-stretch: 1;
                     icon: Ic6.trash;
                     icon-size: 14px;
-                    text: "Raftan kaldır";
+                    text: Lang.en ? "Take off the shelf" : "Raftan kaldır";
                     clicked => { Shelf.remove(Shelf.sel); }
                 }
             }
@@ -9630,30 +9655,30 @@ slint::slint! {
                             height: 100%;
                             source: Shelf.share-qr;
                             accessible-role: image;
-                            accessible-label: "Dosya bağlantısının QR kodu";
+                            accessible-label: Lang.en ? "QR code of the file link" : "Dosya bağlantısının QR kodu";
                         }
                     }
                 }
                 VerticalLayout {
                     alignment: center;
                     spacing: 4px;
-                    Text { text: "Telefona gönder"; color: Theme.txt; font-size: 15px; font-weight: 700; }
+                    Text { text: Lang.en ? "Send to phone" : "Telefona gönder"; color: Theme.txt; font-size: 15px; font-weight: 700; }
                     Text { text: Shelf.share-name; color: Theme.sub; font-size: 12.5px; overflow: elide; }
                     Text {
-                        text: "Telefon aynı Wi-Fi ağındayken kamerayla kodu okut, dosya iner. Bağlantı 10 dakika açık kalır.";
+                        text: Lang.en ? "With the phone on the same Wi-Fi, scan the code with its camera to download the file. The link stays open for 10 minutes." : "Telefon aynı Wi-Fi ağındayken kamerayla kodu okut, dosya iner. Bağlantı 10 dakika açık kalır.";
                         color: Theme.sub;
                         font-size: 12.5px;
                         wrap: word-wrap;
                         vertical-stretch: 0;
                     }
                     Text {
-                        text: Shelf.share-hits > 0 ? Shelf.share-hits + " kez indirildi" : "Henüz indirilmedi";
+                        text: Shelf.share-hits > 0 ? (Lang.en ? "Downloaded " + Shelf.share-hits + (Shelf.share-hits == 1 ? " time" : " times") : Shelf.share-hits + " kez indirildi") : (Lang.en ? "Not downloaded yet" : "Henüz indirilmedi");
                         color: Shelf.share-hits > 0 ? Theme.ink : Theme.dim;
                         font-size: 11.5px;
                         font-weight: Shelf.share-hits > 0 ? 600 : 400;
                     }
                     Text {
-                        text: "Windows güvenlik duvarı sorarsa yalnızca “Özel ağlar”a izin ver.";
+                        text: Lang.en ? "If Windows Firewall asks, allow “Private networks” only." : "Windows güvenlik duvarı sorarsa yalnızca “Özel ağlar”a izin ver.";
                         color: Theme.dim;
                         font-size: 11.5px;
                         wrap: word-wrap;
@@ -9662,8 +9687,8 @@ slint::slint! {
                         padding-top: 6px;
                         spacing: 8px;
                         alignment: start;
-                        Btn { icon: Ic.copy; icon-size: 14px; text: "Bağlantıyı kopyala"; clicked => { Shelf.share-copy(); } }
-                        Btn { primary: true; text: "Durdur"; clicked => { Shelf.share-stop(); } }
+                        Btn { icon: Ic.copy; icon-size: 14px; text: Lang.en ? "Copy the link" : "Bağlantıyı kopyala"; clicked => { Shelf.share-copy(); } }
+                        Btn { primary: true; text: Lang.en ? "Stop" : "Durdur"; clicked => { Shelf.share-stop(); } }
                     }
                 }
             }
@@ -9694,7 +9719,7 @@ slint::slint! {
                     if ed.text == "" && ed.preedit-text == "": Text {
                         y: 0;
                         width: parent.width;
-                        text: "Bu alanda metin bulunamadı. Daha büyük ya da daha net bir alan seçmeyi dene.";
+                        text: Lang.en ? "No text found in this area. Try a larger or clearer one." : "Bu alanda metin bulunamadı. Daha büyük ya da daha net bir alan seçmeyi dene.";
                         color: Theme.dim;
                         font-size: 13px;
                         wrap: word-wrap;
@@ -9708,7 +9733,7 @@ slint::slint! {
                         wrap: word-wrap;
                         color: Theme.txt;
                         font-size: 13px;
-                        accessible-label: "Yakalanan metin";
+                        accessible-label: Lang.en ? "Captured text" : "Yakalanan metin";
                         selection-background-color: Theme.accent.with-alpha(0.4);
                         selection-foreground-color: Theme.txt;
                         init => { self.text = Shot.text; }
@@ -9736,13 +9761,13 @@ slint::slint! {
                 }
                 Btn {
                     horizontal-stretch: 0;
-                    text: "Yeniden yakala";
+                    text: Lang.en ? "Capture again" : "Yeniden yakala";
                     icon: Ic7.scan;
                     clicked => { Shot.again(); }
                 }
                 Btn {
                     horizontal-stretch: 0;
-                    text: "Kopyala";
+                    text: Lang.en ? "Copy" : "Kopyala";
                     icon: Ic.copy;
                     primary: true;
                     clicked => { Shot.copy(ed.text); }
@@ -9876,7 +9901,7 @@ slint::slint! {
                 alignment: center;
                 Btn {
                     height: 28px;
-                    text: "Aç";
+                    text: Lang.en ? "Open" : "Aç";
                     clicked => { PhoneLink.open(root.item.id); }
                 }
             }
@@ -9885,12 +9910,12 @@ slint::slint! {
                 IconButton {
                     commands: Ic.folder;
                     glyph: 14px;
-                    tooltip: "Klasörde göster";
+                    tooltip: Lang.en ? "Show in folder" : "Klasörde göster";
                     clicked => { PhoneLink.reveal(root.item.id); }
                 }
             }
             if root.item.file && !root.item.incoming: Text {
-                text: "Telefonda indirilebilir";
+                text: Lang.en ? "Ready on the phone" : "Telefonda indirilebilir";
                 color: Theme.dim;
                 font-size: 11.5px;
                 vertical-alignment: center;
@@ -9900,7 +9925,7 @@ slint::slint! {
                 IconButton {
                     commands: Ic.copy;
                     glyph: 14px;
-                    tooltip: "Kopyala";
+                    tooltip: Lang.en ? "Copy" : "Kopyala";
                     clicked => { PhoneLink.copy(root.item.id); }
                 }
             }
@@ -9913,7 +9938,7 @@ slint::slint! {
                     opacity: rt.has-hover || self.hovered ? 1 : 0;
                     commands: Ic.x;
                     glyph: 12px;
-                    tooltip: "Listeden kaldır";
+                    tooltip: Lang.en ? "Remove from the list" : "Listeden kaldır";
                     clicked => { PhoneLink.remove(root.item.id); }
                 }
             }
@@ -9932,7 +9957,7 @@ slint::slint! {
                     height: 112px;
                     border-radius: 56px;
                     accessible-role: button;
-                    accessible-label: "Bağlan";
+                    accessible-label: Lang.en ? "Connect" : "Bağlan";
                     accessible-action-default => { PhoneLink.connect(); }
                     property <float> s: gt.pressed ? 0.94 : 1;
                     animate s { duration: gt.pressed ? Theme.d-press : Theme.d-follow; easing: gt.pressed ? Ease.touch : Ease.follow; }
@@ -9952,7 +9977,7 @@ slint::slint! {
                             Icon { width: 28px; height: 28px; d: Ic.qr; tint: Theme.on-accent; }
                         }
                         Text {
-                            text: "Bağlan";
+                            text: Lang.en ? "Connect" : "Bağlan";
                             color: Theme.on-accent;
                             font-size: 15px;
                             font-weight: 600;
@@ -9977,7 +10002,7 @@ slint::slint! {
                 }
             }
             Text {
-                text: "iPhone veya Android telefonunu bağla";
+                text: Lang.en ? "Connect your iPhone or Android phone" : "iPhone veya Android telefonunu bağla";
                 color: Theme.txt;
                 font-size: 15px;
                 font-weight: 600;
@@ -9987,7 +10012,7 @@ slint::slint! {
                 alignment: center;
                 Text {
                     width: 440px;
-                    text: "Telefonun kamerasıyla bir QR kodu okut. Uygulama ya da hesap gerekmez; bağlantı Wi-Fi ağında kalır.";
+                    text: Lang.en ? "Scan a QR code with the phone’s camera. No app or account needed; the connection stays on your Wi-Fi." : "Telefonun kamerasıyla bir QR kodu okut. Uygulama ya da hesap gerekmez; bağlantı Wi-Fi ağında kalır.";
                     color: Theme.sub;
                     font-size: 12.5px;
                     horizontal-alignment: center;
@@ -9998,10 +10023,10 @@ slint::slint! {
                 alignment: center;
                 padding-top: 10px;
                 spacing: 18px;
-                PhCheck { ok: PhoneLink.ip != ""; text: PhoneLink.ip != "" ? "Ağ · " + PhoneLink.ip : "Ağ bulunamadı"; }
-                PhCheck { text: "Dosya gönderme"; }
-                PhCheck { text: "Dosya alma"; }
-                PhCheck { text: "Mesaj ve bağlantılar"; }
+                PhCheck { ok: PhoneLink.ip != ""; text: PhoneLink.ip != "" ? (Lang.en ? "Network · " : "Ağ · ") + PhoneLink.ip : (Lang.en ? "No network" : "Ağ bulunamadı"); }
+                PhCheck { text: Lang.en ? "Send files" : "Dosya gönderme"; }
+                PhCheck { text: Lang.en ? "Receive files" : "Dosya alma"; }
+                PhCheck { text: Lang.en ? "Messages and links" : "Mesaj ve bağlantılar"; }
             }
         }
 
@@ -10024,7 +10049,7 @@ slint::slint! {
                         source: PhoneLink.qr;
                         image-fit: contain;
                         accessible-role: image;
-                        accessible-label: "Eşleştirme QR kodu";
+                        accessible-label: Lang.en ? "Pairing QR code" : "Eşleştirme QR kodu";
                     }
                 }
             }
@@ -10033,13 +10058,13 @@ slint::slint! {
                 spacing: 8px;
                 width: 330px;
                 Text {
-                    text: "Telefonunun kamerasıyla okut";
+                    text: Lang.en ? "Scan it with your phone’s camera" : "Telefonunun kamerasıyla okut";
                     color: Theme.txt;
                     font-size: 15px;
                     font-weight: 600;
                 }
                 Text {
-                    text: "iPhone: Kamera uygulamasını aç. Android: Kamera ya da Google Lens. Çıkan bağlantıya dokun, telefon kendiliğinden bağlanır.";
+                    text: Lang.en ? "iPhone: open the Camera app. Android: Camera or Google Lens. Tap the link that shows up and the phone connects by itself." : "iPhone: Kamera uygulamasını aç. Android: Kamera ya da Google Lens. Çıkan bağlantıya dokun, telefon kendiliğinden bağlanır.";
                     color: Theme.sub;
                     font-size: 12.5px;
                     wrap: word-wrap;
@@ -10055,7 +10080,7 @@ slint::slint! {
                     }
                     VerticalLayout {
                         Text {
-                            text: "Uçtan uca şifreli · Bu QR kod tek kullanımlık, her telefon için yenisi çıkar. Telefon aynı Wi-Fi ağında olmalı · " + PhoneLink.addr + " · Windows güvenlik duvarı sorarsa yalnızca “Özel ağlar”a izin ver";
+                            text: (Lang.en ? "End-to-end encrypted · This QR code works once, every phone gets a new one. The phone must be on the same Wi-Fi · " : "Uçtan uca şifreli · Bu QR kod tek kullanımlık, her telefon için yenisi çıkar. Telefon aynı Wi-Fi ağında olmalı · ") + PhoneLink.addr + (Lang.en ? " · If Windows Firewall asks, allow “Private networks” only" : " · Windows güvenlik duvarı sorarsa yalnızca “Özel ağlar”a izin ver");
                             color: Theme.dim;
                             font-size: 11.5px;
                             wrap: word-wrap;
@@ -10067,11 +10092,11 @@ slint::slint! {
                     spacing: 8px;
                     padding-top: 6px;
                     Btn {
-                        text: PhoneLink.paired ? "Geri" : "İptal";
+                        text: PhoneLink.paired ? (Lang.en ? "Back" : "Geri") : (Lang.en ? "Cancel" : "İptal");
                         clicked => { PhoneLink.cancel(); }
                     }
                     Btn {
-                        text: "Bağlantıyı kopyala";
+                        text: Lang.en ? "Copy the link" : "Bağlantıyı kopyala";
                         icon: Ic9.link;
                         icon-size: 14px;
                         clicked => { PhoneLink.copy-link(); }
@@ -10169,7 +10194,7 @@ slint::slint! {
                             border-radius: 8px;
                             background: nt.has-hover ? Theme.faint : transparent;
                             accessible-role: button;
-                            accessible-label: "Adını değiştir: " + PhoneLink.name;
+                            accessible-label: (Lang.en ? "Rename: " : "Adını değiştir: ") + PhoneLink.name;
                             HorizontalLayout {
                                 padding-left: 8px;
                                 padding-right: 8px;
@@ -10204,7 +10229,7 @@ slint::slint! {
                                     reject
                                 }
                             }
-                            Tipper { width: parent.width; height: parent.height; text: "Adını değiştir"; on: nt.has-hover; pressed: nt.pressed; }
+                            Tipper { width: parent.width; height: parent.height; text: Lang.en ? "Rename" : "Adını değiştir"; on: nt.has-hover; pressed: nt.pressed; }
                             nt := TouchArea {
                                 mouse-cursor: MouseCursor.pointer;
                                 clicked => { root.start-rename(); }
@@ -10224,7 +10249,7 @@ slint::slint! {
                             font-size: 15px;
                             font-weight: 600;
                             align: center;
-                            placeholder: "Telefonun adı";
+                            placeholder: Lang.en ? "Phone’s name" : "Telefonun adı";
                             init => {
                                 self.text = PhoneLink.name;
                                 self.focus-in();
@@ -10263,7 +10288,7 @@ slint::slint! {
                         }
                     }
                     Text {
-                        text: "Telefonda Nesos sayfasını aç (ya da ana ekrana eklediğin simgeyi). Kendiliğinden yeniden bağlanır.";
+                        text: Lang.en ? "Open the Nesos page on the phone (or the icon on its home screen). It reconnects by itself." : "Telefonda Nesos sayfasını aç (ya da ana ekrana eklediğin simgeyi). Kendiliğinden yeniden bağlanır.";
                         color: Theme.dim;
                         font-size: 11.5px;
                         horizontal-alignment: center;
@@ -10280,14 +10305,14 @@ slint::slint! {
                     spacing: 6px;
                     Btn {
                         height: 32px;
-                        text: "Telefon ekle";
+                        text: Lang.en ? "Add a phone" : "Telefon ekle";
                         icon: Ic.qr;
                         icon-size: 14px;
                         clicked => { PhoneLink.show-qr(); }
                     }
                     Btn {
                         height: 32px;
-                        text: PhoneLink.sure ? "Emin misin? Tekrar tıkla" : "Bu telefonu kaldır";
+                        text: PhoneLink.sure ? (Lang.en ? "Sure? Click again" : "Emin misin? Tekrar tıkla") : (Lang.en ? "Remove this phone" : "Bu telefonu kaldır");
                         clicked => { PhoneLink.unpair(); }
                     }
                 }
@@ -10320,14 +10345,14 @@ slint::slint! {
                                 horizontal-stretch: 1;
                                 spacing: 2px;
                                 Text {
-                                    text: "Bu, daha önce bağlanan “" + PhoneLink.merge-name + "” mi?";
+                                    text: Lang.en ? "Is this “" + PhoneLink.merge-name + "” from before?" : "Bu, daha önce bağlanan “" + PhoneLink.merge-name + "” mi?";
                                     color: Theme.txt;
                                     font-size: 13px;
                                     font-weight: 600;
                                     overflow: elide;
                                 }
                                 Text {
-                                    text: "Aynı telefonsa eski mesajlar ve dosyalar bu bağlantıya taşınır.";
+                                    text: Lang.en ? "If so, its old messages and files move to this connection." : "Aynı telefonsa eski mesajlar ve dosyalar bu bağlantıya taşınır.";
                                     color: Theme.sub;
                                     font-size: 12px;
                                     overflow: elide;
@@ -10336,8 +10361,8 @@ slint::slint! {
                         }
                         HorizontalLayout {
                             spacing: 8px;
-                            Btn { height: 32px; horizontal-stretch: 1; text: "Evet, aynı"; primary: true; clicked => { PhoneLink.merge-answer(true); } }
-                            Btn { height: 32px; horizontal-stretch: 1; text: "Hayır"; clicked => { PhoneLink.merge-answer(false); } }
+                            Btn { height: 32px; horizontal-stretch: 1; text: Lang.en ? "Yes, the same" : "Evet, aynı"; primary: true; clicked => { PhoneLink.merge-answer(true); } }
+                            Btn { height: 32px; horizontal-stretch: 1; text: Lang.en ? "No" : "Hayır"; clicked => { PhoneLink.merge-answer(false); } }
                         }
                     }
                 }
@@ -10372,9 +10397,9 @@ slint::slint! {
                             VerticalLayout {
                                 alignment: center;
                                 horizontal-stretch: 1;
-                                Text { text: "Dosyaları buraya bırak"; color: Theme.txt; font-size: 13px; font-weight: 600; overflow: elide; }
+                                Text { text: Lang.en ? "Drop files here" : "Dosyaları buraya bırak"; color: Theme.txt; font-size: 13px; font-weight: 600; overflow: elide; }
                                 Text {
-                                    text: PhoneLink.name + " üzerindeki Nesos sayfasından indirilebilir";
+                                    text: Lang.en ? "Can be downloaded from the Nesos page on " + PhoneLink.name : PhoneLink.name + " üzerindeki Nesos sayfasından indirilebilir";
                                     color: Theme.dim;
                                     font-size: 11.5px;
                                     overflow: elide;
@@ -10383,8 +10408,8 @@ slint::slint! {
                         }
                         HorizontalLayout {
                             spacing: 8px;
-                            Btn { height: 32px; horizontal-stretch: 1; text: "Dosya seç"; icon: Ic7.doc; icon-size: 14px; clicked => { PhoneLink.pick-files(); } }
-                            Btn { height: 32px; horizontal-stretch: 1; text: "Panoyu gönder"; icon: Ic.clip; icon-size: 14px; clicked => { PhoneLink.send-clip(); } }
+                            Btn { height: 32px; horizontal-stretch: 1; text: Lang.en ? "Choose files" : "Dosya seç"; icon: Ic7.doc; icon-size: 14px; clicked => { PhoneLink.pick-files(); } }
+                            Btn { height: 32px; horizontal-stretch: 1; text: Lang.en ? "Send clipboard" : "Panoyu gönder"; icon: Ic.clip; icon-size: 14px; clicked => { PhoneLink.send-clip(); } }
                         }
                     }
                 }
@@ -10394,11 +10419,11 @@ slint::slint! {
                         property <int> sent: PhoneLink.sent;
                         changed sent => { self.text = ""; }
                         horizontal-stretch: 1;
-                        placeholder: PhoneLink.name + " cihazına mesaj veya bağlantı yaz";
+                        placeholder: Lang.en ? "Message or link to " + PhoneLink.name : PhoneLink.name + " cihazına mesaj veya bağlantı yaz";
                         accepted => { PhoneLink.send(self.text); }
                     }
                     Btn {
-                        text: "Gönder";
+                        text: Lang.en ? "Send" : "Gönder";
                         icon: Ic9.send;
                         icon-size: 14px;
                         primary: true;
@@ -10411,7 +10436,7 @@ slint::slint! {
                         x: (parent.width - self.width) / 2;
                         width: Math.min(380px, parent.width);
                         height: parent.height;
-                        text: "Dosyalar ve mesajlar burada görünür. Telefondan gelen dosyalar İndirilenler\\Nesos klasörüne kaydedilir.";
+                        text: Lang.en ? "Files and messages show here. Files from the phone are saved in Downloads\\Nesos." : "Dosyalar ve mesajlar burada görünür. Telefondan gelen dosyalar İndirilenler\\Nesos klasörüne kaydedilir.";
                         color: Theme.dim;
                         font-size: 12.5px;
                         horizontal-alignment: center;
@@ -11002,8 +11027,8 @@ slint::slint! {
                             width: 24px;
                             height: 24px;
                             accessible-role: text;
-                            accessible-label: "Pil %" + root.bat-pct
-                                + (root.bat-charging ? ", şarj oluyor" : "");
+                            accessible-label: (Lang.en ? "Battery " + root.bat-pct + "%" : "Pil %" + root.bat-pct)
+                                + (root.bat-charging ? (Lang.en ? ", charging" : ", şarj oluyor") : "");
                             Ring {
                                 width: parent.width;
                                 height: parent.height;
@@ -11371,7 +11396,7 @@ slint::slint! {
                             border-color: #ffffff24;
                             clip: true;
                             accessible-role: button;
-                            accessible-label: "Ekran görüntüsünü aç";
+                            accessible-label: Lang.en ? "Open the screenshot" : "Ekran görüntüsünü aç";
                             Image {
                                 width: parent.width;
                                 height: parent.height;
@@ -11392,7 +11417,7 @@ slint::slint! {
                             spacing: 8px;
                             padding-left: 2px;
                             Text {
-                                text: "Ekran görüntüsü";
+                                text: Lang.en ? "Screenshot" : "Ekran görüntüsü";
                                 color: Theme.txt;
                                 font-size: 13px;
                                 font-weight: 600;
@@ -11412,14 +11437,14 @@ slint::slint! {
                             spacing: 6px;
                             ShotBtn {
                                 icon: Ic7.scan;
-                                label: Shot.busy ? "Okunuyor…" : "Metni çıkar";
+                                label: Shot.busy ? (Lang.en ? "Reading…" : "Okunuyor…") : (Lang.en ? "Get text" : "Metni çıkar");
                                 clicked => { Shot.act("ocr"); }
                             }
-                            ShotBtn { icon: Ic7.shelf; label: "Rafa ekle"; clicked => { Shot.act("shelf"); } }
-                            ShotBtn { icon: Ic7.phone; label: "Telefona"; clicked => { Shot.act("phone"); } }
+                            ShotBtn { icon: Ic7.shelf; label: Lang.en ? "To shelf" : "Rafa ekle"; clicked => { Shot.act("shelf"); } }
+                            ShotBtn { icon: Ic7.phone; label: Lang.en ? "To phone" : "Telefona"; clicked => { Shot.act("phone"); } }
                             ShotBtn {
                                 icon: Shot.saved ? Ic6.image : Ic.down;
-                                label: Shot.saved ? "Aç" : "Kaydet";
+                                label: Shot.saved ? (Lang.en ? "Open" : "Aç") : (Lang.en ? "Save" : "Kaydet");
                                 clicked => { Shot.act(Shot.saved ? "open" : "save"); }
                             }
                         }
@@ -11525,12 +11550,12 @@ slint::slint! {
                     }
                     HorizontalLayout {
                         spacing: 6px;
-                        if !Rem.snoozing && !Rem.due-plain: RemBtn { text: "Aç"; primary: true; clicked => { Rem.act("open"); } }
-                        if !Rem.snoozing: RemBtn { text: "Ertele"; clicked => { Rem.snoozing = true; } }
-                        if !Rem.snoozing: RemBtn { text: "Tamam"; primary: Rem.due-plain; clicked => { Rem.act("done"); } }
-                        if Rem.snoozing: RemBtn { text: "10 dk"; clicked => { Rem.act("s0"); } }
-                        if Rem.snoozing: RemBtn { text: "1 saat"; clicked => { Rem.act("s1"); } }
-                        if Rem.snoozing: RemBtn { text: "Yarın 09:00"; clicked => { Rem.act("s2"); } }
+                        if !Rem.snoozing && !Rem.due-plain: RemBtn { text: Lang.en ? "Open" : "Aç"; primary: true; clicked => { Rem.act("open"); } }
+                        if !Rem.snoozing: RemBtn { text: Lang.en ? "Snooze" : "Ertele"; clicked => { Rem.snoozing = true; } }
+                        if !Rem.snoozing: RemBtn { text: Lang.en ? "Done" : "Tamam"; primary: Rem.due-plain; clicked => { Rem.act("done"); } }
+                        if Rem.snoozing: RemBtn { text: Lang.en ? "10 min" : "10 dk"; clicked => { Rem.act("s0"); } }
+                        if Rem.snoozing: RemBtn { text: Lang.en ? "1 hour" : "1 saat"; clicked => { Rem.act("s1"); } }
+                        if Rem.snoozing: RemBtn { text: Lang.en ? "Tomorrow 09:00" : "Yarın 09:00"; clicked => { Rem.act("s2"); } }
                     }
                 }
             }
@@ -11569,13 +11594,13 @@ slint::slint! {
                                 // the note's editor goes back to the card grid, not home
                                 Notes.back();
                             } else if root.view == "calsrc" {
-                                root.view-title = "Takvim";
+                                root.view-title = (Lang.en ? "Calendar" : "Takvim");
                                 root.view = "calendar";
                             } else if root.view == "spotify" {
-                                root.view-title = "Ayarlar";
+                                root.view-title = (Lang.en ? "Settings" : "Ayarlar");
                                 root.view = "settings";
                             } else if root.view == "remcard" && Rem.editing {
-                                root.view-title = "Hatırlatmalar";
+                                root.view-title = (Lang.en ? "Reminders" : "Hatırlatmalar");
                                 root.view = "remind";
                             } else if root.view != "" {
                                 root.view = "";
@@ -11669,7 +11694,7 @@ slint::slint! {
                                 width: 128px;
                                 radius: Theme.r-tile;
                                 index: 0;
-                                data: { id: "weather", name: "Hava durumu", title: "Hava durumu",
+                                data: { id: "weather", name: (Lang.en ? "Weather" : "Hava durumu"), title: (Lang.en ? "Weather" : "Hava durumu"),
                                     design: root.weather-big ? 2 : 1 };
                                 activate => {
                                     root.view-title = self.data.title;
@@ -11739,7 +11764,7 @@ slint::slint! {
                                         border-radius: 3px;
                                         background: i == root.page ? Theme.txt : Theme.faint;
                                         animate background { duration: Theme.d-touch; easing: Ease.touch; }
-                                        Tipper { width: parent.width; height: parent.height; text: "Sayfa " + (i + 1); on: pd.has-hover; pressed: pd.pressed; }
+                                        Tipper { width: parent.width; height: parent.height; text: (Lang.en ? "Page " : "Sayfa ") + (i + 1); on: pd.has-hover; pressed: pd.pressed; }
                                         pd := TouchArea {
                                             mouse-cursor: MouseCursor.pointer;
                                             clicked => { root.page = i; }
@@ -11759,7 +11784,7 @@ slint::slint! {
                                             height: 28px;
                                             commands: Ic6.pencil;
                                             glyph: 13px;
-                                            tooltip: "Kutuları düzenle";
+                                            tooltip: Lang.en ? "Edit tiles" : "Kutuları düzenle";
                                             clicked => { Edit.start(); }
                                         }
                                     }
@@ -11769,7 +11794,7 @@ slint::slint! {
                             if root.media-pin: Tile {
                                 width: 2 * Board.cw + Board.gap;
                                 index: root.tiles.length + 1;
-                                data: { id: "media", name: "Medya", title: "Medya",
+                                data: { id: "media", name: (Lang.en ? "Media" : "Medya"), title: (Lang.en ? "Media" : "Medya"),
                                     design: root.media-big ? 2 : 1 };
                                 activate => {
                                     root.view-title = self.data.title;
@@ -11800,7 +11825,7 @@ slint::slint! {
                                 Tile {
                                     radius: Theme.r-tile;
                                     index: 0;
-                                    data: { id: "weather", name: "Hava durumu", title: "Hava durumu", design: 2 };
+                                    data: { id: "weather", name: (Lang.en ? "Weather" : "Hava durumu"), title: (Lang.en ? "Weather" : "Hava durumu"), design: 2 };
                                 }
                                 TouchArea { }
                             }
@@ -11813,7 +11838,7 @@ slint::slint! {
                                 opacity: 0.45;
                                 Tile {
                                     index: 1;
-                                    data: { id: "media", name: "Medya", title: "Medya", design: 2 };
+                                    data: { id: "media", name: (Lang.en ? "Media" : "Medya"), title: (Lang.en ? "Media" : "Medya"), design: 2 };
                                 }
                                 TouchArea { }
                             }
@@ -11826,7 +11851,7 @@ slint::slint! {
                             padding-right: 4px;
                             spacing: 10px;
                             Lb {
-                                text: "KALDIRILANLAR";
+                                text: Lang.en ? "REMOVED" : "KALDIRILANLAR";
                                 vertical-alignment: center;
                             }
                             Flickable {
@@ -11847,7 +11872,7 @@ slint::slint! {
                                 if Edit.hidden.length == 0: Text {
                                     width: parent.width;
                                     height: parent.height;
-                                    text: "Kaldırmak için kutudaki − işaretine dokun. Burada görünür.";
+                                    text: Lang.en ? "Click the − on a tile to remove it. It shows up here." : "Kaldırmak için kutudaki − işaretine dokun. Burada görünür.";
                                     color: Theme.dim;
                                     font-size: 12px;
                                     vertical-alignment: center;
@@ -11864,7 +11889,7 @@ slint::slint! {
                                 width: dl.preferred-width + 24px;
                                 border-radius: 12px;
                                 accessible-role: button;
-                                accessible-label: "Düzenlemeyi bitir";
+                                accessible-label: Lang.en ? "Finish editing" : "Düzenlemeyi bitir";
                                 property <float> s: dt.pressed ? 0.94 : 1;
                                 animate s { duration: dt.pressed ? Theme.d-press : Theme.d-follow; easing: dt.pressed ? Ease.touch : Ease.follow; }
                                 Rectangle {
@@ -11877,7 +11902,7 @@ slint::slint! {
                                     animate background { duration: Theme.d-touch; easing: Ease.touch; }
                                 }
                                 dl := Text {
-                                    text: "Bitti";
+                                    text: Lang.en ? "Done" : "Bitti";
                                     color: Theme.on-accent;
                                     font-size: 12px;
                                     font-weight: 600;
@@ -11895,14 +11920,14 @@ slint::slint! {
                                         reject
                                     }
                                 }
-                                Tipper { width: parent.width; height: parent.height; text: "Düzenlemeyi bitir"; on: dt.has-hover; pressed: dt.pressed; }
+                                Tipper { width: parent.width; height: parent.height; text: Lang.en ? "Finish editing" : "Düzenlemeyi bitir"; on: dt.has-hover; pressed: dt.pressed; }
                                 dt := TouchArea {
                                     mouse-cursor: MouseCursor.pointer;
                                     clicked => { Edit.done(); }
                                 }
                             }
                             Text {
-                                text: "Kutuyu başka sayfaya sürükle · kenarından çekerek boyutlandır";
+                                text: Lang.en ? "Drag a tile to another page · pull its edge to resize" : "Kutuyu başka sayfaya sürükle · kenarından çekerek boyutlandır";
                                 color: Theme.dim;
                                 font-size: 11.5px;
                                 vertical-alignment: center;
@@ -11956,20 +11981,20 @@ slint::slint! {
                                 alignment: center;
                                 IconButton {
                                     commands: "M19 12H5M11 6l-6 6 6 6";
-                                    tooltip: "Geri";
+                                    tooltip: Lang.en ? "Back" : "Geri";
                                     // app.js: `go({ calsrc: 'calendar' }[name] || 'grid')`; the
                                     // notes editor goes back to its card grid
                                     clicked => {
                                         if root.view == "notes" && Notes.editing {
                                             Notes.back();
                                         } else if root.view == "calsrc" {
-                                            root.view-title = "Takvim";
+                                            root.view-title = (Lang.en ? "Calendar" : "Takvim");
                                             root.view = "calendar";
                                         } else if root.view == "spotify" {
-                                            root.view-title = "Ayarlar";
+                                            root.view-title = (Lang.en ? "Settings" : "Ayarlar");
                                             root.view = "settings";
                                         } else if root.view == "remcard" && Rem.editing {
-                                            root.view-title = "Hatırlatmalar";
+                                            root.view-title = (Lang.en ? "Reminders" : "Hatırlatmalar");
                                             root.view = "remind";
                                         } else {
                                             root.view = "";
@@ -11999,7 +12024,7 @@ slint::slint! {
                             if root.view == "timer": VerticalLayout {
                                 alignment: center;
                                 Seg {
-                                    items: ["Zamanlayıcı", "Kronometre"];
+                                    items: Lang.en ? ["Timer", "Stopwatch"] : ["Zamanlayıcı", "Kronometre"];
                                     sel: Tmr.sw-page ? 1 : 0;
                                     chosen(i) => { Tmr.mode(i == 1); }
                                 }
@@ -12008,7 +12033,7 @@ slint::slint! {
                             if root.view == "monitor": VerticalLayout {
                                 alignment: center;
                                 Seg {
-                                    items: ["İşlemci", "Bellek"];
+                                    items: Lang.en ? ["Processor", "Memory"] : ["İşlemci", "Bellek"];
                                     sel: SysMon.by-mem ? 1 : 0;
                                     chosen(i) => { SysMon.set-by(i == 1); }
                                 }
@@ -12017,7 +12042,7 @@ slint::slint! {
                                 alignment: center;
                                 IconButton {
                                     commands: Ic.folder;
-                                    tooltip: "Kaydedilenler klasörünü aç";
+                                    tooltip: Lang.en ? "Open the saved files folder" : "Kaydedilenler klasörünü aç";
                                     clicked => { Qr.open-dir(); }
                                 }
                             }
@@ -12029,7 +12054,7 @@ slint::slint! {
                                     height: 30px;
                                     border-radius: 15px;
                                     background: Theme.accent;
-                                    Tipper { width: parent.width; height: parent.height; text: "Çeviri"; on: tb.has-hover; }
+                                    Tipper { width: parent.width; height: parent.height; text: Lang.en ? "Translation" : "Çeviri"; on: tb.has-hover; }
                                     tb := TouchArea { }
                                     Text {
                                         text: "文A";
@@ -12049,7 +12074,7 @@ slint::slint! {
                                 alignment: center;
                                 IconButton {
                                     commands: Ic6.search;
-                                    tooltip: Song.panel == 1 ? "Aramayı kapat" : "Spotify’da şarkı ara";
+                                    tooltip: Song.panel == 1 ? (Lang.en ? "Close the search" : "Aramayı kapat") : (Lang.en ? "Search songs on Spotify" : "Spotify’da şarkı ara");
                                     glyph: 16px;
                                     on: Song.panel == 1;
                                     on-color: Theme.ink;
@@ -12060,7 +12085,7 @@ slint::slint! {
                                 alignment: center;
                                 IconButton {
                                     commands: "M3 6h12M3 11h12M3 16h7M15 13.5v7l6-3.5z";
-                                    tooltip: Song.panel == 2 ? "Sırayı kapat" : "Spotify’da sıradaki şarkılar";
+                                    tooltip: Song.panel == 2 ? (Lang.en ? "Close the queue" : "Sırayı kapat") : (Lang.en ? "Next songs on Spotify" : "Spotify’da sıradaki şarkılar");
                                     glyph: 16px;
                                     on: Song.panel == 2;
                                     on-color: Theme.ink;
@@ -12071,7 +12096,7 @@ slint::slint! {
                                 alignment: center;
                                 IconButton {
                                     commands: "M17 6H3M21 12H8M21 18H8M3 12v6";
-                                    tooltip: Lyr.on ? "Şarkı sözlerini kapat" : "Şarkı sözlerini aç (lrclib.net’te aranır)";
+                                    tooltip: Lyr.on ? (Lang.en ? "Hide lyrics" : "Şarkı sözlerini kapat") : (Lang.en ? "Show lyrics (searched on lrclib.net)" : "Şarkı sözlerini aç (lrclib.net’te aranır)");
                                     on: Lyr.on && !Song.on;
                                     on-color: Theme.ink;
                                     // The search and the queue cover the lyrics: the first click brings them back.
@@ -12094,7 +12119,7 @@ slint::slint! {
                                     alignment: center;
                                     IconButton {
                                         commands: Ic.refresh;
-                                        tooltip: "Şimdi eşitle";
+                                        tooltip: Lang.en ? "Sync now" : "Şimdi eşitle";
                                         glyph: 15px;
                                         on: Cal.syncing;
                                         clicked => { Cal.sync(); }
@@ -12104,9 +12129,9 @@ slint::slint! {
                                     alignment: center;
                                     IconButton {
                                         commands: "M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71";
-                                        tooltip: "Bağlı takvimler";
+                                        tooltip: Lang.en ? "Connected calendars" : "Bağlı takvimler";
                                         clicked => {
-                                            root.view-title = "Bağlı takvimler";
+                                            root.view-title = (Lang.en ? "Connected calendars" : "Bağlı takvimler");
                                             root.view = "calsrc";
                                         }
                                     }
@@ -12144,7 +12169,7 @@ slint::slint! {
                                     alignment: center;
                                     IconButton {
                                         commands: Ic.plus;
-                                        tooltip: "Yeni not";
+                                        tooltip: Lang.en ? "New note" : "Yeni not";
                                         clicked => { Notes.add(); }
                                     }
                                 }
@@ -12152,7 +12177,7 @@ slint::slint! {
                                     alignment: center;
                                     IconButton {
                                         commands: Ic6.trash;
-                                        tooltip: Notes.arm ? "Silmek için tekrar bas" : "Notu sil";
+                                        tooltip: Notes.arm ? (Lang.en ? "Press again to delete" : "Silmek için tekrar bas") : (Lang.en ? "Delete note" : "Notu sil");
                                         on: Notes.arm;
                                         on-color: Theme.err;
                                         clicked => { Notes.remove(); }
@@ -12163,7 +12188,7 @@ slint::slint! {
                                 alignment: center;
                                 IconButton {
                                     commands: Ic6.trash;
-                                    tooltip: "Sabitlenmemişleri temizle";
+                                    tooltip: Lang.en ? "Clear everything not pinned" : "Sabitlenmemişleri temizle";
                                     clicked => { Clips.clear(); }
                                 }
                             }
@@ -12172,7 +12197,7 @@ slint::slint! {
                                 alignment: center;
                                 IconButton {
                                     commands: Ic.folder;
-                                    tooltip: "Gelen dosyalar klasörü";
+                                    tooltip: Lang.en ? "Received files folder" : "Gelen dosyalar klasörü";
                                     clicked => { PhoneLink.open-dir(); }
                                 }
                             }
@@ -12183,7 +12208,7 @@ slint::slint! {
                                     IconButton {
                                         commands: Ic.undo;
                                         glyph: 15px;
-                                        tooltip: "Varsayılanlara dön";
+                                        tooltip: Lang.en ? "Back to the defaults" : "Varsayılanlara dön";
                                         clicked => { Launch.reset(); }
                                     }
                                 }
@@ -12192,7 +12217,7 @@ slint::slint! {
                                     IconButton {
                                         commands: Ic6.pencil;
                                         glyph: 15px;
-                                        tooltip: "Düzenle";
+                                        tooltip: Lang.en ? "Edit" : "Düzenle";
                                         on: Launch.editing;
                                         on-color: Theme.ink;
                                         clicked => { Launch.toggle-edit(); }
@@ -12205,7 +12230,7 @@ slint::slint! {
                                     alignment: center;
                                     IconButton {
                                         commands: Ic7.doc;
-                                        tooltip: "Belgeler";
+                                        tooltip: Lang.en ? "Documents" : "Belgeler";
                                         clicked => { Start.folder("%documents%"); }
                                     }
                                 }
@@ -12213,7 +12238,7 @@ slint::slint! {
                                     alignment: center;
                                     IconButton {
                                         commands: Ic.down;
-                                        tooltip: "İndirilenler";
+                                        tooltip: Lang.en ? "Downloads" : "İndirilenler";
                                         clicked => { Start.folder("%downloads%"); }
                                     }
                                 }
@@ -12221,7 +12246,7 @@ slint::slint! {
                                     alignment: center;
                                     IconButton {
                                         commands: Ic6.image;
-                                        tooltip: "Resimler";
+                                        tooltip: Lang.en ? "Pictures" : "Resimler";
                                         clicked => { Start.folder("%pictures%"); }
                                     }
                                 }
@@ -12232,9 +12257,9 @@ slint::slint! {
                                     alignment: center;
                                     IconButton {
                                         commands: "M20.5 14.6A8.5 8.5 0 0 1 9.4 3.5a8.5 8.5 0 1 0 11.1 11.1z";
-                                        tooltip: Notifs.dnd-by != "" ? Notifs.dnd-by + " rahatsız etme modunda"
-                                            : Notifs.dnd ? "Rahatsız etmeyi kapat"
-                                            : "Rahatsız etme: bildirimler adada gösterilmez";
+                                        tooltip: Notifs.dnd-by != "" ? (Lang.en ? Notifs.dnd-by + " is in do not disturb" : Notifs.dnd-by + " rahatsız etme modunda")
+                                            : Notifs.dnd ? (Lang.en ? "Turn off do not disturb" : "Rahatsız etmeyi kapat")
+                                            : (Lang.en ? "Do not disturb: notifications stay off the island" : "Rahatsız etme: bildirimler adada gösterilmez");
                                         on: Notifs.dnd;
                                         on-color: #a78bfa;
                                         clicked => { Notifs.dnd-toggle(); }
@@ -12244,7 +12269,7 @@ slint::slint! {
                                     alignment: center;
                                     IconButton {
                                         commands: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13";
-                                        tooltip: Notifs.sure ? "Emin misin? Tekrar tıkla" : "Tümünü temizle";
+                                        tooltip: Notifs.sure ? (Lang.en ? "Sure? Click again" : "Emin misin? Tekrar tıkla") : (Lang.en ? "Clear all" : "Tümünü temizle");
                                         on: Notifs.sure;
                                         on-color: Theme.err;
                                         clicked => { Notifs.clear(); }
@@ -12412,7 +12437,7 @@ slint::slint! {
                             y: 40px;
                             height: parent.height - 40px;
                             width: parent.width;
-                            text: "Bu sayfa henüz hazır değil.";
+                            text: Lang.en ? "This page is not ready yet." : "Bu sayfa henüz hazır değil.";
                             color: Theme.dim;
                             font-size: 12.5px;
                             horizontal-alignment: center;
@@ -12429,7 +12454,7 @@ slint::slint! {
         // the grid and the page header begin (12 px into the panel). Pinned: accent and tilted.
         pin-btn := Rectangle {
             property <bool> live: root.open && root.mounted;
-            property <string> tip: root.pinned ? "Sabitlemeyi kaldır (Ctrl+Alt+N)" : "Açık sabitle (Ctrl+Alt+N)";
+            property <string> tip: root.pinned ? (Lang.en ? "Unpin (Ctrl+Alt+N)" : "Sabitlemeyi kaldır (Ctrl+Alt+N)") : (Lang.en ? "Keep open (Ctrl+Alt+N)" : "Açık sabitle (Ctrl+Alt+N)");
             width: 40px;
             height: shell.y + 12px;
             x: shell.x + (shell.width - self.width) / 2;
@@ -12533,8 +12558,8 @@ slint::slint! {
             geo-dur: root.geo-dur;
             flat: root.capsule ? 0 : shell.shut;
             expanded: Tmr.card;
-            name: (Tmr.kind > 2 ? "Kronometre: " : "Zamanlayıcı: ") + (Tmr.kind == 2 ? "süre doldu" : Tmr.left)
-                + (Tmr.kind == 1 || Tmr.kind == 4 ? ", duraklatıldı" : "");
+            name: (Tmr.kind > 2 ? (Lang.en ? "Stopwatch: " : "Kronometre: ") : (Lang.en ? "Timer: " : "Zamanlayıcı: ")) + (Tmr.kind == 2 ? (Lang.en ? "time is up" : "süre doldu") : Tmr.left)
+                + (Tmr.kind == 1 || Tmr.kind == 4 ? (Lang.en ? ", paused" : ", duraklatıldı") : "");
             tap => { Tmr.tap(); }
             fit => { root.side-fit(); }
             told(x, y, w, h, t, b, o) => { root.side-moved(3, x, y, w, h, t, b, o); }
@@ -12552,7 +12577,7 @@ slint::slint! {
                 width: self.preferred-width;
                 height: parent.height;
                 visible: Tmr.kind == 2;
-                text: "Süre doldu";
+                text: Lang.en ? "Time is up" : "Süre doldu";
                 color: Theme.txt;
                 font-size: 12.5px;
                 vertical-alignment: center;
@@ -12593,9 +12618,9 @@ slint::slint! {
             geo-dur: root.geo-dur;
             flat: root.capsule ? 0 : shell.shut;
             expanded: Claude.open;
-            name: "Claude: " + (Claude.mark == 0 ? (Claude.label == "" ? "çalışıyor" : Claude.label + " oturum çalışıyor")
-                : Claude.mark == 2 ? Claude.label + " bitti" : Claude.label == "" ? "hata verdi" : Claude.label)
-                + (Claude.over > 0 ? ", biten var" : "");
+            name: "Claude: " + (Claude.mark == 0 ? (Claude.label == "" ? (Lang.en ? "working" : "çalışıyor") : Claude.label + (Lang.en ? " sessions working" : " oturum çalışıyor"))
+                : Claude.mark == 2 ? Claude.label + (Lang.en ? " is done" : " bitti") : Claude.label == "" ? (Lang.en ? "failed" : "hata verdi") : Claude.label)
+                + (Claude.over > 0 ? (Lang.en ? ", one is done" : ", biten var") : "");
             tap => { Claude.tap(); }
             fit => { root.side-fit(); }
             told(x, y, w, h, t, b, o) => { root.side-moved(1, x, y, w, h, t, b, o); }
@@ -13021,14 +13046,6 @@ fn now_ms() -> i64 {
 }
 
 /// CSS `text-transform: uppercase` for Turkish text (i -> İ).
-fn upper_tr(s: &str) -> String {
-    s.chars().flat_map(|c| match c {
-        'i' => vec!['İ'],
-        'ı' => vec!['I'],
-        c => c.to_uppercase().collect(),
-    }).collect()
-}
-
 /// Window region in physical pixels: left, top, right, bottom.
 type Rect = (i32, i32, i32, i32);
 
@@ -13501,10 +13518,10 @@ impl Ctx {
         match ev {
             Event::SaveFailed(msg) => {
                 eprintln!("adacik: settings not saved: {msg}");
-                self.tell_unsaved("Değişiklik kaydedilemedi", "Ayar dosyasına yazılamıyor");
+                self.tell_unsaved(say!("Değişiklik kaydedilemedi", "A change could not be saved"), say!("Ayar dosyasına yazılamıyor", "The settings file cannot be written"));
             }
             Event::StateUnreadable => {
-                self.tell_unsaved("Ayar dosyası okunamadı", "Değişiklikler bu oturumda kaydedilmeyecek");
+                self.tell_unsaved(say!("Ayar dosyası okunamadı", "The settings file could not be read"), say!("Değişiklikler bu oturumda kaydedilmeyecek", "Changes will not be saved in this session"));
             }
             Event::Power(p) => self.on_power(p),
             Event::WindowsDnd(v) => self.on_windows_dnd(v),
@@ -14103,8 +14120,8 @@ impl Ctx {
             for p in page {
                 tiles.push(TileData {
                     id: p.tile.id.into(),
-                    name: p.tile.name.into(),
-                    title: p.tile.title.into(),
+                    name: p.tile.name().into(),
+                    title: p.tile.title().into(),
                     design: match grid::design_for(p.tile, (p.w, p.h)) {
                         grid::Design::Small => 0,
                         grid::Design::Wide => 1,
@@ -14155,19 +14172,20 @@ impl Ctx {
         self.edit_paint(ui);
     }
 
+    /// .t-day: today for the small calendar tile (toLocaleDateString tr-TR weekday short, upper
+    /// case); the panel is reopened often enough that midnight needs no timer.
+    fn paint_today(&self, ui: &Island) {
+        let t = adacik_win::local_stamp(now_ms());
+        let c = ui.global::<Cal>();
+        c.set_tile_wd(lang::weekday_short(t.weekday as usize).to_uppercase().into());
+        c.set_tile_day(t.day.to_string().into());
+    }
+
     fn open_panel(&self) {
         let Some(ui) = self.ui.upgrade() else { return };
         self.open.set(true);
         self.near.set(false);
-        // .t-day: today for the small calendar tile (toLocaleDateString tr-TR weekday short,
-        // upper case); the panel is reopened often enough that midnight needs no timer.
-        {
-            const WD: [&str; 7] = ["PAZ", "PZT", "SAL", "ÇAR", "PER", "CUM", "CMT"];
-            let t = adacik_win::local_stamp(now_ms());
-            let c = ui.global::<Cal>();
-            c.set_tile_wd(WD.get(t.weekday as usize).copied().unwrap_or("").into());
-            c.set_tile_day(t.day.to_string().into());
-        }
+        self.paint_today(&ui);
         Ctx::bump(&self.unmount_gen); // a collapse that is still settling must not unmount us
         if !ui.get_mounted() {
             self.load_grid(&ui);
@@ -14376,7 +14394,7 @@ impl Ctx {
         }
         // The "Telefon" tile (`phonelink`) opens the phone page (app.js `act: () => go('phone')`).
         if view == "phonelink" {
-            ui.set_view_title("Telefon bağlantısı".into());
+            ui.set_view_title(say!("Telefon bağlantısı", "Phone link").into());
             ui.set_view("phone".into());
             return;
         }
@@ -14605,7 +14623,7 @@ impl Ctx {
             if now - self.nt.borrow().wa_content_at < notif::WA_RECENT_MS {
                 return; // the real message is already here
             }
-            let t = Toast { title: "Yeni WhatsApp mesajı".into(), body: "İçeriği görmek için WhatsApp’ı aç".into(), ..t };
+            let t = Toast { title: say!("Yeni WhatsApp mesajı", "New WhatsApp message").into(), body: say!("İçeriği görmek için WhatsApp’ı aç", "Open WhatsApp to see it").into(), ..t };
             self.wa_timer.start(slint::TimerMode::SingleShot, Duration::from_millis(notif::WA_HOLD_MS), move || {
                 with_ctx(|ctx| ctx.notify(t.clone(), logo.clone(), ""));
             });
@@ -14630,7 +14648,7 @@ impl Ctx {
             Notif {
                 id: notif::new_id(now, nt.salt),
                 at: now,
-                app: if t.app.is_empty() { "Bildirim".into() } else { t.app.clone() },
+                app: if t.app.is_empty() { say!("Bildirim", "Notification").into() } else { t.app.clone() },
                 title: t.title,
                 body: t.body,
                 aid: t.aid,
@@ -14817,7 +14835,7 @@ impl Ctx {
             return false;
         }
         self.end_notif();
-        ui.set_view_title("Bildirimler".into());
+        ui.set_view_title(say!("Bildirimler", "Notifications").into());
         ui.set_view("notifs".into());
         true
     }
@@ -14969,7 +14987,7 @@ impl Ctx {
         let chips: Vec<NotifChip> = if apps.len() > 1 {
             std::iter::once(NotifChip {
                 app: SharedString::new(),
-                label: "Tümü".into(),
+                label: say!("Tümü", "All").into(),
                 count: nt.list.len() as i32,
                 icon: Default::default(),
                 has_icon: false,
@@ -15000,7 +15018,7 @@ impl Ctx {
             let d = notif::day_label(at, today);
             if d != day {
                 day = d.clone();
-                rows.push(NotifRow { day: upper_tr(&d).into(), ..Default::default() });
+                rows.push(NotifRow { day: lang::upper(&d).into(), ..Default::default() });
                 ids.push(String::new());
             }
             let ic = icon_for(&nt, n);
@@ -15020,9 +15038,9 @@ impl Ctx {
                 exp: nt.exp.contains(&n.id) || nt.focus.as_deref() == Some(n.id.as_str()),
                 gone: false,
                 open_label: if notif_page(&n.to).is_some() {
-                    "Aç".into()
+                    say!("Aç", "Open").into()
                 } else if !n.aid.is_empty() {
-                    "Uygulamayı aç".into()
+                    say!("Uygulamayı aç", "Open app").into()
                 } else {
                     SharedString::new()
                 },
@@ -15152,7 +15170,7 @@ impl Ctx {
         let by = closed::dnd_by(&self.closed.borrow(), &self.settings.borrow());
         if !by.is_empty() {
             // The one being followed is on: the switch is there (app.js dndTileClick).
-            self.toast(&format!("{by}’ta rahatsız etme açık · Ayarlar’dan izlemeyi kapatabilirsin"));
+            self.toast(&sayf!("{by}’ta rahatsız etme açık · Ayarlar’dan izlemeyi kapatabilirsin", "Do not disturb is on in {by} · You can stop following it in Settings"));
             return;
         }
         self.update_settings(|s| s.dnd = !on);
@@ -15316,6 +15334,7 @@ pub fn run(init: Init) -> Result<(), PlatformError> {
     });
     CTX.with(|c| *c.borrow_mut() = Rc::downgrade(&ctx));
     // Before the first look at the settings: its look may stand in for ours.
+    ui.global::<Lang>().set_en(lang::english());
     smooth::start();
     ctx.apply_settings();
 
@@ -15664,7 +15683,9 @@ thread_local! {
     static WALL_TOAST: Cell<bool> = const { Cell::new(false) };
 }
 
-const WALL_NO_COLOR: &str = "Duvar kağıdında belirgin bir renk yok, Windows rengi kullanılıyor";
+fn wall_no_color() -> &'static str {
+    say!("Duvar kağıdında belirgin bir renk yok, Windows rengi kullanılıyor", "No clear colour in the wallpaper, using the Windows colour")
+}
 
 /// The wallpaper changed (SPI_SETDESKWALLPAPER): forget its accent.
 fn wall_changed() {
@@ -15675,7 +15696,7 @@ fn wall_changed() {
 /// "Duvar kağıdı" was picked in the settings (app.js segment handler).
 fn wall_picked(ctx: &Ctx) {
     match WALL_ACCENT.get() {
-        Some(None) => ctx.toast(WALL_NO_COLOR),
+        Some(None) => ctx.toast(wall_no_color()),
         Some(Some(_)) => {}
         None => WALL_TOAST.set(true),
     }
@@ -15699,7 +15720,7 @@ fn load_wall_accent() {
             with_ctx(|ctx| {
                 let wall_mode = ctx.settings.borrow().accent_mode == "wallpaper";
                 if WALL_TOAST.replace(false) && wall_mode && c.is_none() {
-                    ctx.toast(WALL_NO_COLOR);
+                    ctx.toast(wall_no_color());
                 }
                 if let Some(ui) = ctx.ui.upgrade() {
                     // Reads again if the wallpaper changed meanwhile.
@@ -15812,8 +15833,8 @@ fn glass_sync(ui: &Island, wanted: bool, tint: f32) {
 /// here.
 fn notif_page(to: &str) -> Option<(&'static str, &'static str)> {
     match to {
-        "calendar" => Some(("calendar", "Takvim")),
-        "phone" => Some(("phone", "Telefon bağlantısı")),
+        "calendar" => Some(("calendar", say!("Takvim", "Calendar"))),
+        "phone" => Some(("phone", say!("Telefon bağlantısı", "Phone link"))),
         _ => None,
     }
 }

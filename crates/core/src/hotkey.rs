@@ -6,6 +6,7 @@
 //! the decisions can be tested without a window.
 
 use crate::settings::Settings;
+use crate::say;
 
 /// A system-wide shortcut of the island, always Ctrl+Alt+<key>.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -91,8 +92,8 @@ pub fn pin_change(pinned: bool, quiet: bool, hovering: bool) -> PinChange {
         close: !pinned && !hovering && !quiet,
         toast: match (quiet, pinned) {
             (true, _) => None,
-            (false, true) => Some("Açık sabitlendi"),
-            (false, false) => Some("Sabitleme kaldırıldı"),
+            (false, true) => Some(say!("Açık sabitlendi", "Pinned open")),
+            (false, false) => Some(say!("Sabitleme kaldırıldı", "Unpinned")),
         },
     }
 }

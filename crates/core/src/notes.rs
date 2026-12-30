@@ -18,7 +18,7 @@ impl Note {
     pub fn title(&self) -> &str {
         match self.text.split('\n').next() {
             Some(l) if !l.is_empty() => l,
-            _ => "Adsız",
+            _ => crate::say!("Adsız", "Untitled"),
         }
     }
 

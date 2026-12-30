@@ -20,6 +20,7 @@ use adacik_net::WeatherJob;
 use slint::{ComponentHandle, Image, ModelRc, SharedString, VecModel};
 
 use crate::{Ctx, Island, Theme, Wx, WxDay, WxPlace, now_ms, with_ctx};
+use adacik_core::{lang, say, sayf};
 
 /// app.js vGrid: `every(upd, 10 * 60e3)` while the grid (and its card) is on screen.
 const REFRESH: Duration = Duration::from_secs(10 * 60);
@@ -66,25 +67,25 @@ impl WxState {
 fn wx_text(code: Option<i64>) -> &'static str {
     let Some(c) = code else { return "—" };
     match c {
-        0 => "Açık",
-        1 => "Az bulutlu",
-        2 => "Parçalı bulutlu",
-        3 => "Kapalı",
-        45 | 48 => "Sisli",
-        51..=55 => "Çisenti",
-        56 | 57 => "Dondurucu çisenti",
-        61 => "Hafif yağmurlu",
-        63 => "Yağmurlu",
-        65 => "Şiddetli yağmur",
-        66 | 67 => "Dondurucu yağmur",
-        71 => "Hafif kar",
-        73 => "Karlı",
-        75 => "Yoğun kar",
-        77 => "Kar taneleri",
-        80..=82 => "Sağanak yağışlı",
-        85 | 86 => "Kar sağanağı",
-        95 => "Gök gürültülü",
-        c if c >= 96 => "Dolulu fırtına",
+        0 => say!("Açık", "Clear"),
+        1 => say!("Az bulutlu", "Mostly clear"),
+        2 => say!("Parçalı bulutlu", "Partly cloudy"),
+        3 => say!("Kapalı", "Overcast"),
+        45 | 48 => say!("Sisli", "Foggy"),
+        51..=55 => say!("Çisenti", "Drizzle"),
+        56 | 57 => say!("Dondurucu çisenti", "Freezing drizzle"),
+        61 => say!("Hafif yağmurlu", "Light rain"),
+        63 => say!("Yağmurlu", "Rain"),
+        65 => say!("Şiddetli yağmur", "Heavy rain"),
+        66 | 67 => say!("Dondurucu yağmur", "Freezing rain"),
+        71 => say!("Hafif kar", "Light snow"),
+        73 => say!("Karlı", "Snow"),
+        75 => say!("Yoğun kar", "Heavy snow"),
+        77 => say!("Kar taneleri", "Snow grains"),
+        80..=82 => say!("Sağanak yağışlı", "Showers"),
+        85 | 86 => say!("Kar sağanağı", "Snow showers"),
+        95 => say!("Gök gürültülü", "Thunderstorm"),
+        c if c >= 96 => say!("Dolulu fırtına", "Hail storm"),
         _ => "—",
     }
 }
@@ -126,8 +127,7 @@ fn weekday_short(date: &str) -> String {
     if !(1..=12).contains(&m) || !(1..=31).contains(&d) {
         return String::new();
     }
-    const NAMES: [&str; 7] = ["Paz", "Pzt", "Sal", "Çar", "Per", "Cum", "Cmt"];
-    NAMES[(days_from_civil(y, m, d) + 4).rem_euclid(7) as usize].into()
+    lang::weekday_short((days_from_civil(y, m, d) + 4).rem_euclid(7) as usize).into()
 }
 
 /// app.js wxIcon as an SVG document (26-unit box). Cloud, moon, fog and snow take the theme's
@@ -207,10 +207,10 @@ fn day_rows(d: &WeatherData, dark: bool) -> Vec<WxDay> {
         .iter()
         .enumerate()
         .map(|(i, x)| WxDay {
-            name: if i == 0 { "Bugün".into() } else { weekday_short(&x.date).into() },
+            name: if i == 0 { say!("Bugün", "Today").into() } else { weekday_short(&x.date).into() },
             icon: icon(x.code, true, dark),
             rain: match x.rain {
-                Some(r) if r >= 20.0 => format!("%{}", js_num(r)).into(),
+                Some(r) if r >= 20.0 => lang::percent(js_num(r)).into(),
                 _ => SharedString::new(),
             },
             lo: deg(x.min).into(),
@@ -324,7 +324,7 @@ impl Ctx {
                     save = true;
                 }
                 None => {
-                    w.cache.err = wx::ERR_TEXT.into();
+                    w.cache.err = wx::err_text().into();
                     w.shown = if w.cache.data.is_some() { Shown::Data } else { Shown::Error };
                 }
             }
@@ -348,16 +348,16 @@ impl Ctx {
                 }
             };
             match (a, name) {
-                (After::Picked, Some(n)) => self.toast(&format!("Konum: {n}")),
+                (After::Picked, Some(n)) => self.toast(&sayf!("Konum: {n}", "Location: {n}")),
                 // The reference reads WX.loc of an error result and throws: no toast.
                 (After::Picked, None) => {}
-                (After::Auto, n) => self.toast(&format!("Konum otomatik: {}", n.as_deref().unwrap_or("—"))),
+                (After::Auto, n) => self.toast(&sayf!("Konum otomatik: {}", "Location found: {}", n.as_deref().unwrap_or("—"))),
             }
         }
     }
 
     /// Hands the forecast (or the loading / error state) to the card and the page.
-    fn paint_wx(&self) {
+    pub(crate) fn paint_wx(&self) {
         let Some(ui) = self.ui.upgrade() else { return };
         if !ui.get_mounted() {
             return;
@@ -374,7 +374,7 @@ impl Ctx {
             (Shown::Data, Some(d)) => d,
             (shown, _) => {
                 g.set_state(if shown == Shown::Loading { 0 } else { 1 });
-                g.set_msg(if w.cache.err.is_empty() { wx::ERR_TEXT } else { w.cache.err.as_str() }.into());
+                g.set_msg(if w.cache.err.is_empty() { wx::err_text() } else { w.cache.err.as_str() }.into());
                 g.set_icon(icon(Some(2), true, dark));
                 g.set_days(ModelRc::default());
                 return;
@@ -388,10 +388,10 @@ impl Ctx {
         g.set_place(data.loc.name.as_str().into());
         g.set_hilo(format!("↑{}  ↓{}", deg(today.and_then(|d| d.max)), deg(today.and_then(|d| d.min))).into());
         let round = |v: Option<f64>| v.filter(|v| v.is_finite()).map_or("–".to_string(), |v| round_js(v).to_string());
-        g.set_feels(format!("Hissedilen {}", deg(data.cur.feels)).into());
-        g.set_hum(format!("Nem %{}", round(data.cur.hum)).into());
-        g.set_wind(format!("Rüzgâr {} km/sa", round(data.cur.wind)).into());
-        g.set_hint(format!("{}{} · şehir ara", data.loc.name, if data.loc.auto { " (otomatik)" } else { "" }).into());
+        g.set_feels(sayf!("Hissedilen {}", "Feels like {}", deg(data.cur.feels)).into());
+        g.set_hum(sayf!("Nem %{}", "Humidity {}%", round(data.cur.hum)).into());
+        g.set_wind(sayf!("Rüzgâr {} km/sa", "Wind {} km/h", round(data.cur.wind)).into());
+        g.set_hint(sayf!("{}{} · şehir ara", "{}{} · search a city", data.loc.name, if data.loc.auto { say!(" (otomatik)", " (automatic)") } else { "" }).into());
         if page {
             g.set_days(ModelRc::new(VecModel::from(day_rows(data, dark))));
         }

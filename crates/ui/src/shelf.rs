@@ -24,6 +24,7 @@ use adacik_core::shelf::{self, FileFacts, Item};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use crate::{Ctx, Island, Shelf, ShelfInfo, ShelfRow, with_ctx};
+use adacik_core::say;
 
 /// main.js: `setTimeout(stopShare, 10 * 60 * 1000)`.
 const SHARE_FOR: Duration = Duration::from_secs(10 * 60);
@@ -165,7 +166,7 @@ impl Ctx {
         g.set_info(ShelfInfo {
             name: it.name.as_str().into(),
             missing,
-            kind: f.map(|f| if f.exists { f.kind.as_str() } else { "Dosya bulunamadı" }).unwrap_or("").into(),
+            kind: f.map(|f| if f.exists { f.kind.as_str() } else { say!("Dosya bulunamadı", "File not found") }).unwrap_or("").into(),
             size: f.filter(|f| f.exists && !f.dir).map(|f| shelf::fmt_size(f.size)).unwrap_or_default().into(),
             modified: f.and_then(|f| f.modified).map(at).unwrap_or_default().into(),
             added: it.added.map(at).unwrap_or_default().into(),
@@ -308,7 +309,7 @@ impl Ctx {
         };
         // Windows' own "cannot find" box would open over everything otherwise.
         if missing {
-            self.toast("Dosya bulunamadı");
+            self.toast(say!("Dosya bulunamadı", "File not found"));
         } else {
             adacik_win::launch(&path);
         }
@@ -437,7 +438,7 @@ impl Ctx {
                 self.share_timer.start(slint::TimerMode::SingleShot, SHARE_FOR, || {
                     with_ctx(|ctx| {
                         ctx.share_end();
-                        ctx.toast("Paylaşım süresi doldu");
+                        ctx.toast(say!("Paylaşım süresi doldu", "The share has expired"));
                     })
                 });
             }
@@ -468,7 +469,7 @@ impl Ctx {
     fn share_copy(&self) {
         let Some(url) = self.share.borrow().as_ref().map(|s| s.url.clone()) else { return };
         self.own_clip_text(&url);
-        self.toast("Bağlantı kopyalandı");
+        self.toast(say!("Bağlantı kopyalandı", "Link copied"));
     }
 }
 

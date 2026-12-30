@@ -284,3 +284,14 @@ fn follows_the_address() {
     assert!(!r.phone.snapshot().running);
     let _ = fs::remove_dir_all(&r.dir);
 }
+
+#[test]
+fn the_page_speaks_the_language_of_the_island() {
+    let tr = super::page();
+    let en = adacik_core::lang::in_english(super::page);
+    assert!(tr.contains("<html lang=\"tr\">") && tr.contains("Tümünü indir") && !tr.contains("Download all"));
+    assert!(en.contains("<html lang=\"en\">") && en.contains("Download all") && !en.contains("Tümünü indir"));
+    for p in [&tr, &en] {
+        assert!(!p.contains("{{") && p.ends_with(&PAGE[PAGE.len() - 20..]));
+    }
+}

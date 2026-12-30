@@ -31,6 +31,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WM_ACTIVATE, WM_DESTROY, WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDOWN, WM_MOUSEMOVE, WM_PAINT,
     WM_RBUTTONDOWN, WNDCLASSEXW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
+use adacik_core::say;
 
 /// Loupe: 11 x 11 source pixels shown 14x, plus the 32 px strip with the colour code (CSS px).
 const N: i32 = 11;
@@ -148,7 +149,7 @@ unsafe fn run() -> Option<u32> {
         GdiFlush();
 
         let class = class_name();
-        let title = wide("Renk seçici\0");
+        let title = wide(say!("Renk seçici\0", "Colour picker\0"));
         let hwnd = CreateWindowExW(
             WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
             class.as_ptr(),
@@ -247,11 +248,11 @@ impl Picker {
     /// pill at the top. Drawn once into the frozen screen, so moving the loupe never repaints it.
     unsafe fn draw_hint(&mut self) {
         let parts: [(&str, bool); 6] = [
-            ("Renk seçmek için ", false),
-            ("tıkla", true),
-            (" · İnce ayar için ", false),
-            ("ok tuşları", true),
-            (" · İptal için ", false),
+            (say!("Renk seçmek için ", "Pick a colour: "), false),
+            (say!("tıkla", "click"), true),
+            (say!(" · İnce ayar için ", " · Fine steps: "), false),
+            (say!("ok tuşları", "arrow keys"), true),
+            (say!(" · İptal için ", " · Cancel: "), false),
             ("Esc", true),
         ];
         unsafe {

@@ -24,6 +24,8 @@ mod hotkey;
 #[cfg(windows)]
 mod img;
 #[cfg(windows)]
+mod locale;
+#[cfg(windows)]
 mod media;
 #[cfg(windows)]
 mod mixer;
@@ -80,6 +82,8 @@ pub use shortcut::make_shortcut;
 pub use shot::{clean_shot_tmp, drag_out, reveal, save_shot_copy};
 #[cfg(windows)]
 pub use shell::{FaviconFetch, browse_files, browse_folder, downloads_dir, launch, launch_icons, resolve as resolve_folder, start_apps, start_icons};
+#[cfg(windows)]
+pub use locale::{region_currency, windows_turkish};
 #[cfg(windows)]
 pub use media::{MediaControl, media_icons, spawn_media_watch};
 #[cfg(windows)]

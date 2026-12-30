@@ -12,6 +12,7 @@ use adacik_core::hotkey::{self, Hotkey};
 use slint::{ComponentHandle, SharedString};
 
 use crate::{Ctx, Island, Keyb, with_ctx};
+use adacik_core::say;
 
 /// The quick note's "add" waits this long when the notes page was not on screen yet: the page
 /// (and its editor) only exists once Slint has laid out the new view, and a focus request made
@@ -165,7 +166,7 @@ impl Ctx {
         }
         let shown = self.open.get() && ui.get_mounted() && ui.get_view() == "notes";
         if ui.get_view() != "notes" {
-            ui.set_view_title(SharedString::from("Notlar"));
+            ui.set_view_title(SharedString::from(say!("Notlar", "Notes")));
             ui.set_view(SharedString::from("notes"));
         }
         if !self.open.get() {

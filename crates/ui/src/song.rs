@@ -17,6 +17,7 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::shot::{ActTarget, Tint, icon};
 use crate::{Ctx, Island, Song, SongRow, with_ctx};
+use adacik_core::say;
 
 /// A request after this pause in typing: every one counts against the user's own quota.
 const TYPE_PAUSE: Duration = Duration::from_millis(400);
@@ -113,7 +114,7 @@ impl Ctx {
 
     /// Ctrl+Alt+S: the bar, or away with it.
     pub(crate) fn song_bar(self: &Rc<Self>) {
-        self.bar("song", "Şarkı ara");
+        self.bar("song", say!("Şarkı ara", "Search songs"));
     }
 
     fn song_panel(&self) -> i32 {
@@ -222,7 +223,7 @@ impl Ctx {
                 self.save(Patch::Set { key: spotify::KEY.into(), value: l.value() });
                 self.hotkeys_sync();
                 self.song_state(&ui, false, "");
-                self.banner(icon::CHECK, Tint::Ok, "Spotify bağlandı", "Ctrl+Alt+S ile şarkı ara", ActTarget::None, 4000);
+                self.banner(icon::CHECK, Tint::Ok, say!("Spotify bağlandı", "Spotify is connected"), say!("Ctrl+Alt+S ile şarkı ara", "Search songs with Ctrl+Alt+S"), ActTarget::None, 4000);
                 if self.song_panel() == QUEUE {
                     g.set_again(false);
                     self.song_upcoming();
@@ -252,8 +253,8 @@ impl Ctx {
                         self.song.borrow_mut().found = t;
                         match (none, queue) {
                             (false, _) => "",
-                            (true, true) => "Sırada şarkı yok",
-                            (true, false) => "Şarkı bulunamadı",
+                            (true, true) => say!("Sırada şarkı yok", "Nothing up next"),
+                            (true, false) => say!("Şarkı bulunamadı", "No songs found"),
                         }
                     }
                     Err(f) => {
@@ -293,10 +294,10 @@ impl Ctx {
             News::Page(uri) if self.open.get() => self.start_open(&uri),
             News::Page(uri) => adacik_win::launch(&uri),
             News::Starting => {
-                self.song_say("Spotify açılıyor", Tint::Plain, 6000);
+                self.song_say(say!("Spotify açılıyor", "Opening Spotify"), Tint::Plain, 6000);
             }
             News::Played(Ok(())) => {}
-            News::Queued(Ok(())) => self.song_say("Sıraya eklendi", Tint::Ok, 1800),
+            News::Queued(Ok(())) => self.song_say(say!("Sıraya eklendi", "Added to the queue"), Tint::Ok, 1800),
             News::Played(Err(f)) | News::Queued(Err(f)) => self.song_say(f.text(), Tint::Err, 4000),
         }
     }
@@ -360,7 +361,7 @@ impl Ctx {
     fn song_link(&self, id: &str) {
         let Some(ui) = self.ui.upgrade() else { return };
         let Some(id) = spotify::client_id(id) else {
-            return self.song_state(&ui, false, "Client ID 32 harf ve rakamdan oluşur");
+            return self.song_state(&ui, false, say!("Client ID 32 harf ve rakamdan oluşur", "The Client ID is 32 letters and digits"));
         };
         let st = self.song.borrow();
         st.net.login(id);
@@ -368,7 +369,7 @@ impl Ctx {
             with_ctx(|ctx| ctx.song.borrow().net.cancel());
         });
         drop(st);
-        self.song_state(&ui, true, "Tarayıcıda açılan sayfada izin ver");
+        self.song_state(&ui, true, say!("Tarayıcıda açılan sayfada izin ver", "Allow it on the page in your browser"));
     }
 
     fn song_unlink(&self) {
@@ -417,6 +418,6 @@ pub(crate) fn wire(ctx: &Rc<Ctx>, ui: &Island) {
     let c = ctx.clone();
     g.on_copy_address(move || {
         c.own_clip_text(spotify::REDIRECT);
-        c.toast("Adres kopyalandı");
+        c.toast(say!("Adres kopyalandı", "Address copied"));
     });
 }

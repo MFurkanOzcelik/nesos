@@ -12,6 +12,7 @@ use adacik_core::grid::{self, Placed, geo};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::{Ctx, Edit, EditPage, HiddenChip, Island, TileData, with_ctx};
+use adacik_core::sayf;
 
 /// Board geometry, as in the `Board` global: label 22 + gap 6 + page (3 rows) + 10 between boxes;
 /// cells as on the home grid (core::grid::geo).
@@ -28,8 +29,8 @@ pub(crate) const EDIT_H: f64 = crate::PAGE_MAX_H;
 fn tile_data(p: &Placed, page: usize) -> TileData {
     TileData {
         id: p.tile.id.into(),
-        name: p.tile.name.into(),
-        title: p.tile.title.into(),
+        name: p.tile.name().into(),
+        title: p.tile.title().into(),
         design: match grid::design_for(p.tile, (p.w, p.h)) {
             grid::Design::Small => 0,
             grid::Design::Wide => 1,
@@ -121,7 +122,7 @@ impl Ctx {
                 .hidden
                 .iter()
                 .filter_map(|id| grid::tile(id))
-                .map(|t| HiddenChip { id: t.id.into(), name: t.name.into() })
+                .map(|t| HiddenChip { id: t.id.into(), name: t.name().into() })
                 .collect();
             (rows, boxes, hidden)
         };
@@ -162,7 +163,7 @@ impl Ctx {
         let mut moved = 0;
         self.update_settings(|s| moved = f(s));
         if moved > 0 {
-            self.toast(&format!("{moved} kutu sonraki sayfaya geçti"));
+            self.toast(&sayf!("{moved} kutu sonraki sayfaya geçti", "{moved} moved to the next page"));
         }
         slint::Timer::single_shot(Duration::ZERO, || {
             with_ctx(|ctx| {

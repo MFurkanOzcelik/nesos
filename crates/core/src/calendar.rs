@@ -10,6 +10,7 @@
 use std::collections::BTreeMap;
 
 use serde_json::{Map, Value};
+use crate::say;
 
 /// One synced event (calsync.js `expandIcs` / `readWindows` result objects). Times are epoch ms.
 #[derive(Debug, Clone, PartialEq)]
@@ -224,9 +225,9 @@ impl CalSync {
     /// app.js srcName.
     pub fn src_name(&self, src: &str) -> String {
         if src == "windows" {
-            return "Windows Takvimi".into();
+            return say!("Windows Takvimi", "Windows Calendar").into();
         }
-        self.feeds.iter().find(|f| f.id == src).map_or_else(|| "Takvim".into(), |f| f.name.clone())
+        self.feeds.iter().find(|f| f.id == src).map_or_else(|| say!("Takvim", "Calendar").into(), |f| f.name.clone())
     }
 
     /// app.js srcColor; `None` = the accent (`var(--accent)`).

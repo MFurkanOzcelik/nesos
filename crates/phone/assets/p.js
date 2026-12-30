@@ -20,13 +20,15 @@
   // a single-use token for one request: only this phone can make it, and it works once
   const tok = (p, extra) => '?i=' + encodeURIComponent(dev) + '&a=' + seal(key, Object.assign({ p, t: now(), n: b64u(nacl.randomBytes(12)) }, extra || {}));
 
+  // The page is served in the island's language; each text stands here in both.
+  const en = document.documentElement.lang === 'en', say = (tr, eng) => en ? eng : tr;
   const toast = t => { const e = $('#toast'); e.textContent = t; e.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove('show'), 2000); };
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  const size = b => b >= 1048576 ? (b / 1048576).toFixed(1).replace('.', ',') + ' MB' : b >= 1024 ? Math.round(b / 1024) + ' KB' : b + ' B';
-  const ago = t => { const s = (now() - t) / 1000; if (s < 60) return 'şimdi'; if (s < 3600) return Math.floor(s / 60) + ' dk önce'; const d = new Date(t), hm = d.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }); return new Date(now()).toDateString() === d.toDateString() ? hm : d.toLocaleDateString('tr-TR', { day: 'numeric', month: 'short' }) + ' ' + hm; };
+  const size = b => b >= 1048576 ? (b / 1048576).toFixed(1).replace('.', say(',', '.')) + ' MB' : b >= 1024 ? Math.round(b / 1024) + ' KB' : b + ' B';
+  const ago = t => { const s = (now() - t) / 1000; if (s < 60) return say('şimdi', 'now'); if (s < 3600) return Math.floor(s / 60) + say(' dk önce', ' min ago'); const d = new Date(t), hm = d.toLocaleTimeString(say('tr-TR', 'en-GB'), { hour: '2-digit', minute: '2-digit' }); return new Date(now()).toDateString() === d.toDateString() ? hm : d.toLocaleDateString(say('tr-TR', 'en-GB'), { day: 'numeric', month: 'short' }) + ' ' + hm; };
   const linkify = t => esc(t).replace(/https?:\/\/[^\s<]+/g, u => '<a href="' + u + '" target="_blank" rel="noopener noreferrer">' + u + '</a>');
   const status = (on, text) => { $('#st').classList.toggle('on', on); $('#st span').textContent = text; };
-  function gone() { document.body.classList.add('off'); status(false, 'Bağlı değil'); }
+  function gone() { document.body.classList.add('off'); status(false, say('Bağlı değil', 'Not connected')); }
 
   const IC = {
     file: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>',
@@ -51,10 +53,10 @@
     const anim = shown.size && !shown.has(i.id) ? ' new' : ''; shown.add(i.id);
     let inner;
     if (i.type === 'file') {
-      const btn = !pc ? '' : saved.has(i.id) ? '<button class="dl done" data-dl="' + i.id + '" aria-label="Yeniden indir">' + ic('check') + '</button>' : '<button class="dl" data-dl="' + i.id + '" aria-label="İndir">' + ic('down') + '</button>';
+      const btn = !pc ? '' : saved.has(i.id) ? '<button class="dl done" data-dl="' + i.id + '" aria-label="' + say('Yeniden indir', 'Download again') + '">' + ic('check') + '</button>' : '<button class="dl" data-dl="' + i.id + '" aria-label="' + say('İndir', 'Download') + '">' + ic('down') + '</button>';
       inner = '<div class="file"><div class="fi">' + ic(kind(i.name)) + '</div><div class="fx"><div class="fn">' + esc(i.name) + '</div><div class="fs">' + size(i.size) + '</div></div>' + btn + '</div>';
     } else {
-      inner = '<div class="msg">' + linkify(i.text) + '</div>' + (pc ? '<div class="acts"><button class="chip" data-copy="' + i.id + '">' + ic('copy') + 'Kopyala</button></div>' : '');
+      inner = '<div class="msg">' + linkify(i.text) + '</div>' + (pc ? '<div class="acts"><button class="chip" data-copy="' + i.id + '">' + ic('copy') + say('Kopyala', 'Copy') + '</button></div>' : '');
     }
     return '<div class="b ' + side + anim + (time ? '' : ' run') + '">' + inner + '</div>' + (time ? '<div class="t ' + side + '">' + ago(i.at) + '</div>' : '');
   }
@@ -62,10 +64,10 @@
     const atEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
     const pending = [...list.querySelectorAll('.up')];   // uploads in progress survive a redraw
     if (!shown.size) items.forEach(i => shown.add(i.id));   // the first paint doesn't animate either
-    list.innerHTML = '<div class="note">' + ic('lock') + 'Uçtan uca şifreli</div>' + (items.length ? items.slice().reverse().map(bubble).join('')
-      : '<div class="empty"><div class="ei">' + ic('inbox') + '</div><b>Henüz bir şey yok</b><p>Bilgisayardan gönderilenler burada görünür. Alttan dosya ya da mesaj gönderebilirsin.</p></div>');
+    list.innerHTML = '<div class="note">' + ic('lock') + say('Uçtan uca şifreli', 'End-to-end encrypted') + '</div>' + (items.length ? items.slice().reverse().map(bubble).join('')
+      : '<div class="empty"><div class="ei">' + ic('inbox') + '</div><b>' + say('Henüz bir şey yok', 'Nothing here yet') + '</b><p>' + say('Bilgisayardan gönderilenler burada görünür. Alttan dosya ya da mesaj gönderebilirsin.', 'What the computer sends shows up here. Send a file or a message from below.') + '</p></div>');
     pending.forEach(p => list.appendChild(p));
-    list.querySelectorAll('[data-copy]').forEach(b => b.onclick = async () => { const it = items.find(x => x.id === b.dataset.copy); try { await navigator.clipboard.writeText(it.text); b.innerHTML = ic('check') + 'Kopyalandı'; toast('Panoya kopyalandı'); setTimeout(() => { b.innerHTML = ic('copy') + 'Kopyala'; }, 1800); } catch (e) { toast('Kopyalanamadı'); } });
+    list.querySelectorAll('[data-copy]').forEach(b => b.onclick = async () => { const it = items.find(x => x.id === b.dataset.copy); try { await navigator.clipboard.writeText(it.text); b.innerHTML = ic('check') + say('Kopyalandı', 'Copied'); toast(say('Panoya kopyalandı', 'Copied to the clipboard')); setTimeout(() => { b.innerHTML = ic('copy') + say('Kopyala', 'Copy'); }, 1800); } catch (e) { toast(say('Kopyalanamadı', 'Could not copy')); } });
     list.querySelectorAll('[data-dl]').forEach(b => b.onclick = () => download(items.find(x => x.id === b.dataset.dl), b));
     if (atEnd || draw.jump) { draw.jump = false; list.scrollTop = list.scrollHeight; }
     paintAll();
@@ -91,13 +93,13 @@
     on('item', it => {
       const seen = list.scrollHeight - list.scrollTop - list.clientHeight < 80 && !document.hidden;   // the new bubble will be in view
       items.unshift(it); draw.jump = it.dir === 'in'; draw();
-      if (it.dir === 'out') { if (navigator.vibrate) navigator.vibrate(40); if (!seen) toast(it.type === 'file' ? 'Yeni dosya: ' + it.name : 'Yeni mesaj'); }
+      if (it.dir === 'out') { if (navigator.vibrate) navigator.vibrate(40); if (!seen) toast(it.type === 'file' ? say('Yeni dosya: ', 'New file: ') + it.name : say('Yeni mesaj', 'New message')); }
     });
     on('remove', id => { items = items.filter(i => i.id !== id); draw(); });
     on('clear', () => { items = []; draw(); });
     // every connection needs a fresh single-use token, so reconnect by hand
     es.onerror = () => {
-      es.close(); es = null; status(false, 'Bağlantı bekleniyor…');
+      es.close(); es = null; status(false, say('Bağlantı bekleniyor…', 'Waiting for the connection…'));
       setTimeout(async () => { try { if (await valid()) connect(); else { try { localStorage.removeItem('adacik.dev'); } catch (e) {} gone(); } } catch (e) { es || connect(); } }, 2500);
     };
   }
@@ -110,17 +112,17 @@
     list.querySelector('.empty') && list.querySelector('.empty').remove();
     for (const f of files) {
       const row = document.createElement('div'); row.className = 'b me up';
-      row.innerHTML = '<div class="file"><div class="fi">' + ic(kind(f.name)) + '</div><div class="fx"><div class="fn">' + esc(f.name) + '</div><div class="fs">Sırada · ' + size(f.size) + '</div><div class="bar"><i></i></div></div></div>';
+      row.innerHTML = '<div class="file"><div class="fi">' + ic(kind(f.name)) + '</div><div class="fx"><div class="fn">' + esc(f.name) + '</div><div class="fs">' + say('Sırada', 'Waiting') + ' · ' + size(f.size) + '</div><div class="bar"><i></i></div></div></div>';
       list.appendChild(row); queue.push({ f, row });
     }
     list.scrollTop = list.scrollHeight;
-    if (files.length > 1) toast(files.length + ' dosya gönderiliyor');
+    if (files.length > 1) toast(say(files.length + ' dosya gönderiliyor', 'Sending ' + files.length + ' files'));
     pump();
   }
   async function pump() {
     if (sending) return; sending = true; let fail = 0;
     while (queue.length) { const q = queue.shift(); if (!(await upload(q.f, q.row))) fail++; }
-    sending = false; if (fail) toast(fail === 1 ? 'Bir dosya gönderilemedi' : fail + ' dosya gönderilemedi');
+    sending = false; if (fail) toast(fail === 1 ? say('Bir dosya gönderilemedi', 'One file could not be sent') : say(fail + ' dosya gönderilemedi', fail + ' files could not be sent'));
   }
   async function upload(f, row) {
     const up = b64u(nacl.randomBytes(9)), total = Math.max(1, Math.ceil(f.size / CHUNK)), fs = row.querySelector('.fs');
@@ -130,7 +132,7 @@
         const buf = new Uint8Array(await f.slice(seq * CHUNK, (seq + 1) * CHUNK).arrayBuffer());
         const r = await fetch('/up' + tok('/up', { up, seq, last: seq === total - 1, name: f.name }), { method: 'POST', body: sealBytes(key, buf) });
         if (!r.ok) throw new Error(r.status);
-        const p = Math.round((seq + 1) / total * 100); row.querySelector('.bar i').style.width = p + '%'; fs.textContent = '%' + p + ' · ' + size(f.size);
+        const p = Math.round((seq + 1) / total * 100); row.querySelector('.bar i').style.width = p + '%'; fs.textContent = say('%' + p, p + '%') + ' · ' + size(f.size);
       }
       ok = true;
     } catch (e) {}
@@ -139,7 +141,7 @@
   }
   // PC files this visit hasn't saved yet; with two or more a "Tümünü indir" chip appears
   const waiting = () => items.filter(i => i.dir === 'out' && i.type === 'file' && !saved.has(i.id));
-  function paintAll() { const b = $('#dlall'), n = waiting().length; b.hidden = n < 2 || downloadingAll; b.lastChild.textContent = 'Tümünü indir (' + n + ')'; }
+  function paintAll() { const b = $('#dlall'), n = waiting().length; b.hidden = n < 2 || downloadingAll; b.lastChild.textContent = say('Tümünü indir', 'Download all') + ' (' + n + ')'; }
   let downloadingAll = false;
   async function downloadAll() {
     const todo = waiting().slice().reverse(); if (!todo.length) return;   // oldest first, like they were sent
@@ -169,14 +171,14 @@
       const a = document.createElement('a'); a.href = url; a.download = it.name; document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 60000);
       ok = true; saved.add(it.id); paintAll();
-    } catch (e) { toast('İndirilemedi'); }
+    } catch (e) { toast(say('İndirilemedi', 'Could not download')); }
     btn.disabled = false; btn.classList.remove('run'); btn.classList.toggle('done', ok); btn.innerHTML = ic(ok ? 'check' : 'down');
   }
   // the sent message shows up as a bubble (the PC echoes it back), so success needs no toast
   async function sendText(t, fromBox) {
     t = t.trim(); if (!t) return false;
     let ok = false; try { ok = (await fetch('/msg' + tok('/msg'), { method: 'POST', body: seal(key, { text: t }) })).ok; } catch (e) {}
-    if (!ok) toast('Gönderilemedi'); else if (fromBox) { txt.value = ''; grow(); }
+    if (!ok) toast(say('Gönderilemedi', 'Could not send')); else if (fromBox) { txt.value = ''; grow(); }
     return ok;
   }
   const txt = $('#txt'), sendBtn = $('#send');
@@ -189,7 +191,7 @@
   $('#file').onchange = e => { addUploads([...e.target.files]); e.target.value = ''; };
   $('#dlall').onclick = downloadAll;
   sendBtn.onclick = () => { sendText(txt.value, true); txt.focus(); };
-  $('#clip').onclick = async () => { try { const t = await navigator.clipboard.readText(); if (t && t.trim()) sendText(t); else toast('Pano boş'); } catch (e) { toast('Panoya erişilemedi, metni kutuya yapıştır'); } };
+  $('#clip').onclick = async () => { try { const t = await navigator.clipboard.readText(); if (t && t.trim()) sendText(t); else toast(say('Pano boş', 'The clipboard is empty')); } catch (e) { toast(say('Panoya erişilemedi, metni kutuya yapıştır', 'Could not read the clipboard, paste the text into the box')); } };
   setInterval(draw, 60000);
 
   (async () => {

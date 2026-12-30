@@ -29,6 +29,7 @@ use windows_sys::Win32::System::Threading::{
 };
 
 use crate::cng;
+use adacik_core::say;
 
 const STACK: usize = 128 * 1024;
 const HEAD_MAX: usize = 16 * 1024;
@@ -123,16 +124,16 @@ impl Claude {
 
     /// Registers the hooks and listens, or takes them out again. The error is for the user.
     pub fn switch(&mut self, on: bool) -> Result<(), &'static str> {
-        let dir = self.dir.clone().ok_or("Claude Code bulunamadı")?;
+        let dir = self.dir.clone().ok_or(say!("Claude Code bulunamadı", "Claude Code was not found"))?;
         if !on {
             write_hooks(&dir, None)?;
             self.close();
             return Ok(());
         }
-        let key = cng::random_text().ok_or("Anahtar üretilemedi")?;
+        let key = cng::random_text().ok_or(say!("Anahtar üretilemedi", "Could not make a key"))?;
         self.close();
         // Listen first: hooks nobody answers would only show errors in Claude.
-        self.listen(key.clone(), PORT).ok_or("8322 numaralı bağlantı noktası dolu")?;
+        self.listen(key.clone(), PORT).ok_or(say!("8322 numaralı bağlantı noktası dolu", "Port 8322 is in use"))?;
         write_hooks(&dir, Some(&key)).inspect_err(|_| self.close())
     }
 
@@ -219,27 +220,27 @@ fn reply(mut s: &TcpStream, status: u16, body: &str) {
 /// Adds our hooks to Claude's settings, or removes them. The file is replaced in one step, and the
 /// one from before is kept next to it when hooks go in.
 fn write_hooks(dir: &Path, key: Option<&str>) -> Result<(), &'static str> {
-    const ODD: &str = "Claude’un ayar dosyası okunamadı, değiştirilmedi";
+    let odd = say!("Claude’un ayar dosyası okunamadı, değiştirilmedi", "Claude’s settings file could not be read, nothing changed");
     // (a linked file stays a link)
     let path = dir.join("settings.json");
     let path = std::fs::canonicalize(&path).unwrap_or(path);
     let old = match std::fs::read_to_string(&path) {
         Ok(t) => t,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(_) => return Err(ODD),
+        Err(_) => return Err(odd),
     };
-    let new = claude::edit(&old, key).ok_or(ODD)?;
+    let new = claude::edit(&old, key).ok_or(odd)?;
     if new == old || old.is_empty() && key.is_none() {
         return Ok(());
     }
-    const FAIL: &str = "Claude’un ayar dosyası yazılamadı";
+    let fail = say!("Claude’un ayar dosyası yazılamadı", "Claude’s settings file could not be written");
     if key.is_some() && !old.is_empty() && claude::key(&old).is_none() {
-        std::fs::write(path.with_file_name("settings.json.adacik-yedek"), &old).map_err(|_| FAIL)?;
+        std::fs::write(path.with_file_name("settings.json.adacik-yedek"), &old).map_err(|_| fail)?;
     }
     let tmp = path.with_file_name("settings.json.adacik-tmp");
     std::fs::write(&tmp, new).and_then(|()| std::fs::rename(&tmp, &path)).map_err(|_| {
         let _ = std::fs::remove_file(&tmp);
-        FAIL
+        fail
     })
 }
 

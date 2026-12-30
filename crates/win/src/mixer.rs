@@ -24,6 +24,7 @@ use windows::Win32::System::Com::{
     CoInitializeEx, CoTaskMemFree, CoUninitialize,
 };
 use windows::core::{BOOL, GUID, HSTRING, Interface, PCWSTR, Ref, implement};
+use adacik_core::say;
 
 /// Marks the changes made here, so their own echo is not taken for news.
 const OURS: GUID = GUID::from_u128(0x7c1f6b0e_52a4_4d0c_9a55_adac1c000001);
@@ -229,7 +230,7 @@ fn session(c: &IAudioSessionControl, mtx: &Sender<Msg>) -> windows::core::Result
             return Ok(None);
         }
         let (key, name) = if control.IsSystemSoundsSession() == S_OK {
-            (SYSTEM.to_string(), "Sistem sesleri".to_string())
+            (SYSTEM.to_string(), say!("Sistem sesleri", "System sounds").to_string())
         } else {
             let pid = control.GetProcessId()?;
             // The island's own (it listens for the bass wave): nothing to turn down. The test looks
@@ -247,7 +248,7 @@ fn session(c: &IAudioSessionControl, mtx: &Sender<Msg>) -> windows::core::Result
                     let p = control.GetDisplayName()?;
                     let n = p.to_string().unwrap_or_default();
                     CoTaskMemFree(Some(p.0 as *const _));
-                    (format!("pid:{pid}"), if n.is_empty() || n.starts_with('@') { "Bilinmeyen uygulama".into() } else { n })
+                    (format!("pid:{pid}"), if n.is_empty() || n.starts_with('@') { say!("Bilinmeyen uygulama", "Unknown app").into() } else { n })
                 }
             }
         };
@@ -323,7 +324,7 @@ pub fn mixer_icons(tx: EventSender, paths: Vec<String>, px: u32) {
 fn scripted(tx: &EventSender, rx: &Receiver<Msg>) {
     let v = |key: &str, name: &str, level: f32, muted: bool| Voice { key: key.into(), name: name.into(), level, muted };
     let mut list = vec![
-        v(SYSTEM, "Sistem sesleri", 1.0, false),
+        v(SYSTEM, say!("Sistem sesleri", "System sounds"), 1.0, false),
         v(r"C:\Windows\explorer.exe", "Müzik", 0.8, false),
         v(r"C:\Windows\regedit.exe", "Tarayıcı", 0.45, false),
         v(r"C:\Windows\System32\Taskmgr.exe", "Sohbet", 0.7, true),

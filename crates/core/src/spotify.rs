@@ -5,6 +5,7 @@
 //! there is no secret of ours in the program and no account of ours in between.
 
 use serde_json::{Map, Value, json};
+use crate::say;
 
 /// State file key: `{ client, token }`; `token` is encrypted by Windows for this user.
 pub const KEY: &str = "spotify";
@@ -76,15 +77,15 @@ pub enum Fault {
 impl Fault {
     pub fn text(self) -> &'static str {
         match self {
-            Fault::Login => "Spotify bağlantısı sona ermiş, Ayarlar’dan yeniden bağla",
-            Fault::Scope => "Sırayı görmek için Spotify’dan bir izin daha gerekiyor",
-            Fault::Premium => "Bu hesapta Spotify Premium yok",
-            Fault::Denied => "Spotify bu uygulama kaydına izin vermedi",
-            Fault::Busy => "Spotify’ın istek sınırına ulaşıldı, biraz sonra dene",
-            Fault::Offline => "Spotify’a ulaşılamadı",
-            Fault::NoPlayer => "Spotify uygulaması bulunamadı",
-            Fault::Idle => "Sıraya eklemek için önce bir şarkı başlat",
-            Fault::Other => "Spotify isteği tamamlamadı",
+            Fault::Login => say!("Spotify bağlantısı sona ermiş, Ayarlar’dan yeniden bağla", "The Spotify connection has ended, connect again in Settings"),
+            Fault::Scope => say!("Sırayı görmek için Spotify’dan bir izin daha gerekiyor", "Spotify needs one more permission to show the queue"),
+            Fault::Premium => say!("Bu hesapta Spotify Premium yok", "This account has no Spotify Premium"),
+            Fault::Denied => say!("Spotify bu uygulama kaydına izin vermedi", "Spotify refused this app registration"),
+            Fault::Busy => say!("Spotify’ın istek sınırına ulaşıldı, biraz sonra dene", "Spotify’s request limit is reached, try again shortly"),
+            Fault::Offline => say!("Spotify’a ulaşılamadı", "Could not reach Spotify"),
+            Fault::NoPlayer => say!("Spotify uygulaması bulunamadı", "The Spotify app was not found"),
+            Fault::Idle => say!("Sıraya eklemek için önce bir şarkı başlat", "Start a song first to add to the queue"),
+            Fault::Other => say!("Spotify isteği tamamlamadı", "Spotify did not complete the request"),
         }
     }
 

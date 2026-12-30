@@ -10,7 +10,7 @@ For Windows. Your music, notifications, clipboard, phone<br>and everyday tools a
 &nbsp;·&nbsp; <a href="https://github.com/MFurkanOzcelik/nesos/releases">What's new</a>
 </p>
 
-*Nesos* is Greek for “island”. The app used to be called Adacık. **Its interface is in Turkish.**
+*Nesos* is Greek for “island”. The app used to be called Adacık. Its interface is in English and Turkish.
 
 ## From 175 MB to 9 MB
 
@@ -29,7 +29,7 @@ The first version was built with Electron. Nesos 1.4 was written from scratch in
 **Move the mouse over it** and it opens:
 
 - **Music:** control the app that is playing, follow the lyrics, switch between players. With Spotify Premium you can connect it once, then find and play songs from the island.
-- **Command bar:** type `10 dk çay` (a 10-minute tea timer), a sum or the name of an app. It understands Turkish, uses no AI and sends nothing anywhere.
+- **Command bar:** type `10 min tea`, `tomorrow 3 pm dentist`, a sum or the name of an app. It uses no AI and sends nothing anywhere.
 - **Clipboard and screenshots:** search and pin what you copied; take the text out of a screenshot or send it to your phone.
 - **Phone:** scan a QR code, then send files and messages. Nothing to install on the phone.
 - **Reminders:** drop a link or a file on the island and it comes back at the time you choose.
@@ -53,7 +53,7 @@ You can move, resize and hide the tiles, and pick one of four sizes for the isla
 
 The installer is not signed. If Windows SmartScreen warns you, choose **More info → Run anyway**.
 
-If you have Adacık, install Nesos and answer **Evet** (yes) if it asks to remove the old version. Your settings and notes stay. New versions download in the background; you can turn this off in Settings.
+If you have Adacık, install Nesos and answer **Yes** if it asks to remove the old version. Your settings and notes stay. New versions download in the background; you can turn this off in Settings.
 
 Built and tested on Windows 11. Not tested on Windows 10.
 

@@ -9,6 +9,7 @@
 //! (base64url, 32 bytes). Both are secrets: they never go into a log.
 
 use serde_json::{Map, Value};
+use crate::{say, sayf};
 
 /// phone.js `addItem`: `.slice(0, 200)`.
 pub const ITEMS_MAX: usize = 200;
@@ -87,7 +88,7 @@ impl Store {
                     v,
                     key: if encrypted { s("key").filter(|k| !k.is_empty()) } else { None },
                     kind: s("kind").unwrap_or_else(|| "other".into()),
-                    name: s("name").unwrap_or_else(|| "Telefon".into()),
+                    name: s("name").unwrap_or_else(|| say!("Telefon", "Phone").into()),
                     ua: s("ua").unwrap_or_default(),
                     added: n("added"),
                     last_seen: n("lastSeen"),
@@ -290,9 +291,9 @@ pub fn device_of(ua: &str) -> (&'static str, String) {
         return ("iphone", "iPad".into());
     }
     if low.contains("android") {
-        return ("android", android_model(ua).unwrap_or_else(|| "Android telefon".into()));
+        return ("android", android_model(ua).unwrap_or_else(|| say!("Android telefon", "Android phone").into()));
     }
-    ("other", "Telefon".into())
+    ("other", say!("Telefon", "Phone").into())
 }
 
 /// `ua.match(/Android [\d.]+; ([^;)]+?)(?: Build|\))/)`, without the reduced user agent's "K".
@@ -324,7 +325,7 @@ fn android_model(ua: &str) -> Option<String> {
 }
 
 /// phone.js `safeName`: a received file's name, safe to put in a folder: path separators,
-/// reserved and control characters become `_`, leading dots go, 180 characters, "dosya" when
+/// reserved and control characters become `_`, leading dots go, 180 characters, "dosya" ("file" in English) when
 /// nothing is left. Also refuses Windows' reserved device names (CON, NUL, COM1, ...), which
 /// Node's `fs` would have opened as devices.
 pub fn safe_name(n: &str) -> String {
@@ -337,7 +338,7 @@ pub fn safe_name(n: &str) -> String {
     let trimmed = s.trim_end_matches(['.', ' ']).len();
     s.truncate(trimmed);
     if s.is_empty() {
-        return "dosya".into();
+        return say!("dosya", "file").into();
     }
     let stem = s.split('.').next().unwrap_or("").trim_end().to_ascii_uppercase();
     let reserved = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
@@ -437,11 +438,11 @@ pub fn sent_toast(r: Sent) -> Option<String> {
         return None;
     }
     if r.n == 0 {
-        return Some("Gönderilecek dosya yok · alt klasörler gönderilmez".into());
+        return Some(say!("Gönderilecek dosya yok · alt klasörler gönderilmez", "Nothing to send · folders inside are not sent").into());
     }
-    let head = if r.n == 1 { "Dosya".to_string() } else { format!("{} dosya", r.n) };
-    let tail = if r.skipped > 0 { format!(" · {} öğe atlandı", r.skipped) } else { String::new() };
-    Some(format!("{head} telefona hazır{tail}"))
+    let head = if r.n == 1 { say!("Dosya", "File").to_string() } else { sayf!("{} dosya", "{} files", r.n) };
+    let tail = if r.skipped > 0 { sayf!(" · {} öğe atlandı", " · {} skipped", r.skipped) } else { String::new() };
+    Some(sayf!("{head} telefona hazır{tail}", "{head} ready for the phone{tail}"))
 }
 
 /// The worker -> UI news of the phone link.

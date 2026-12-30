@@ -3,8 +3,9 @@
 //! ExchangeRate-API, `FX.rates`); nothing here touches the network.
 
 use crate::calc::{calc_eval_plain, format_result, nfmt};
-use crate::js::{fixed_half_up, group_tr, is_js_space, trim};
+use crate::js::{fixed_half_up, group_tr, is_js_space, marks, trim};
 use std::collections::HashMap;
+use adacik_core::{lang, sayf};
 
 /// `FX.rates`: currency code -> rate against the table's base currency.
 pub type Rates = HashMap<String, f64>;
@@ -12,21 +13,21 @@ pub type Rates = HashMap<String, f64>;
 /// app.js `FX_ALIAS` lookup (key already trimmed and lower-cased).
 fn alias(t: &str) -> Option<&'static str> {
     Some(match t {
-        "dolar" | "$" | "usd" => "USD",
-        "euro" | "avro" | "eur" | "€" => "EUR",
-        "tl" | "lira" | "try" | "₺" => "TRY",
-        "sterlin" | "pound" | "gbp" | "£" => "GBP",
+        "dolar" | "dollar" | "dollars" | "buck" | "bucks" | "$" | "usd" => "USD",
+        "euro" | "euros" | "avro" | "eur" | "€" => "EUR",
+        "tl" | "lira" | "liras" | "try" | "₺" => "TRY",
+        "sterlin" | "pound" | "pounds" | "gbp" | "£" => "GBP",
         "yen" | "jpy" | "¥" => "JPY",
-        "ruble" | "rub" => "RUB",
-        "frank" | "chf" => "CHF",
+        "ruble" | "rubles" | "rub" => "RUB",
+        "frank" | "franc" | "francs" | "chf" => "CHF",
         "yuan" | "cny" => "CNY",
         "rupiah" | "idr" => "IDR",
-        "riyal" | "sar" => "SAR",
-        "dirhem" | "aed" => "AED",
+        "riyal" | "riyals" | "sar" => "SAR",
+        "dirhem" | "dirham" | "dirhams" | "aed" => "AED",
         "manat" | "azn" => "AZN",
         "lari" | "gel" => "GEL",
         "won" | "krw" => "KRW",
-        "rupi" | "inr" => "INR",
+        "rupi" | "rupee" | "rupees" | "inr" => "INR",
         _ => return None,
     })
 }
@@ -158,7 +159,7 @@ pub fn fx_money(v: f64, cur: &str) -> String {
     while f.len() > min_fd && f.ends_with('0') {
         f.pop();
     }
-    let num = if f.is_empty() { group_tr(&i) } else { format!("{},{}", group_tr(&i), f) };
+    let num = if f.is_empty() { group_tr(&i) } else { format!("{}{}{f}", group_tr(&i), lang::point()) };
     format!("{sign}{sym}{num}")
 }
 
@@ -273,10 +274,22 @@ fn match_fx(q: &str) -> Option<(String, String, Option<String>)> {
     None
 }
 
+/// What an amount without a target is turned into: the user's own money, and that into dollars
+/// (dollars into euros).
+fn other_money(from: &str) -> String {
+    let home = lang::home_money();
+    match from {
+        f if f != home => home,
+        "USD" => "EUR".into(),
+        _ => "USD".into(),
+    }
+}
+
 /// app.js `fxEval(src)`: "100 usd to try", "50 euro kaç tl", "100usd" (defaults: TRY -> USD,
 /// anything else -> TRY), or plain maths/units via the calculator. `None` = nothing to show.
 pub fn fx_eval(src: &str, rates: Option<&Rates>) -> Option<FxOutcome> {
     // q = src.trim().replace(/=+\s*$/, '').trim()
+    let src = &marks(src);
     let t = trim(src);
     let q = trim(t.trim_end_matches(is_js_space).trim_end_matches('=')).to_string();
     if q.is_empty() {
@@ -287,10 +300,10 @@ pub fn fx_eval(src: &str, rates: Option<&Rates>) -> Option<FxOutcome> {
             let Some(rates) = rates else { return Some(FxOutcome::Pending) };
             let to = match &g3 {
                 Some(g) => fx_code(g, Some(rates)),
-                None => Some(if from == "TRY" { "USD" } else { "TRY" }.to_string()),
+                None => Some(other_money(&from)),
             };
             let Some(to) = to else {
-                return Some(FxOutcome::Error(format!("Bilinmeyen para birimi: {}", g3.unwrap_or_default())));
+                return Some(FxOutcome::Error(sayf!("Bilinmeyen para birimi: {}", "Unknown currency: {}", g3.unwrap_or_default())));
             };
             let amt = calc_eval_plain(&tr_num(&amount), true, 0.0).ok().flatten()?;
             // A missing rate yields NaN in JS (undefined arithmetic); keep that.

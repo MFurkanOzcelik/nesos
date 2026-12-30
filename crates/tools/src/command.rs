@@ -1,6 +1,9 @@
 //! The command bar (Ctrl+Alt+K; not in Electron, the user chose look "B"): what one typed line of
 //! Turkish can mean, best guess first.
 //!
+//! In English the days, times and lengths of time come from `core::english`, in the words used
+//! here; the English words of a request stand next to the Turkish ones.
+//!
 //! Patterns only, no AI (the user's choice), so it answers at once and nothing leaves the PC. A
 //! wrong guess costs little: every row says what Enter would do, and the last one keeps the text
 //! as a note.
@@ -8,12 +11,12 @@
 use std::collections::HashMap;
 
 use adacik_core::remind::{self, Clock};
+use adacik_core::{english, lang, say, sayf};
 use adacik_core::start::{self, App, Used, fold};
 use adacik_core::when::{self, Entry};
 
 use crate::calc;
 use crate::fx::{FxOutcome, Rates, fx_eval, fx_money};
-use crate::text::upper_tr;
 use crate::timer::at_time;
 
 /// Programs offered at most.
@@ -70,7 +73,7 @@ pub fn read(line: &str, c: Clock, k: &Known) -> Vec<Hit> {
         return Vec::new();
     }
     let text = words.join(" ");
-    let note = |t: &str| Hit { act: Act::Note(cap(t)), title: cap(t), sub: "Not olarak yaz".into() };
+    let note = |t: &str| Hit { act: Act::Note(cap(t)), title: cap(t), sub: say!("Not olarak yaz", "Save as a note").into() };
     if words.len() > MAX_WORDS {
         return vec![note(&text)];
     }
@@ -82,7 +85,12 @@ pub fn read(line: &str, c: Clock, k: &Known) -> Vec<Hit> {
             _ => {}
         }
     }
-    let keys: Vec<String> = words.iter().map(|w| key(w)).collect();
+    let (words, keys): (Vec<String>, Vec<String>) = if lang::english() {
+        english::read(&words, key)
+    } else {
+        (words.iter().map(|w| w.to_string()).collect(), words.iter().map(|w| key(w)).collect())
+    };
+    let words: Vec<&str> = words.iter().map(String::as_str).collect();
     let noted = note_said(&words, &keys);
     if let Some(v) = value(&words, &keys, k).filter(|_| noted.is_none()) {
         // "50 dolar" may have been meant as words; "250*1,2" not.
@@ -104,12 +112,14 @@ pub fn read(line: &str, c: Clock, k: &Known) -> Vec<Hit> {
 
 /// First letter as a capital one; an address stays as it is.
 fn cap(s: &str) -> String {
+    // (what a phrase of several words left behind)
+    let s = &english::join(&s.split(' ').collect::<Vec<_>>());
     let first = s.split(' ').next().unwrap_or(s);
     if first.contains("://") || first.get(..4).is_some_and(|w| w.eq_ignore_ascii_case("www.")) {
         return s.into();
     }
     let mut c = s.chars();
-    c.next().map_or_else(String::new, |f| upper_tr(&f.to_string()) + c.as_str())
+    c.next().map_or_else(String::new, |f| lang::upper(&f.to_string()) + c.as_str())
 }
 
 /// A word as it is compared: folded, without the marks around it.
@@ -127,7 +137,9 @@ fn is(w: Option<&String>, any: &[&str]) -> bool {
 fn programs(words: &[&str], keys: &[String], k: &Known) -> (Vec<Hit>, bool) {
     const OPEN: &[&str] = &["ac", "acsana", "baslat", "calistir"];
     let said = keys.len() > 1 && is(keys.last(), OPEN);
-    let mut q = words[..words.len() - said as usize].join(" ");
+    let first = lang::english() && keys.len() > 1 && is(keys.first(), &["open", "launch", "run", "start"]);
+    let mut q = english::join(&words[first as usize..words.len() - (said && !first) as usize]);
+    let said = said || first;
     let mut found = start::best(k.apps, k.used, &q, APPS);
     if said && found.is_empty() {
         // "Spotify'ı", "makinesini"
@@ -149,7 +161,7 @@ fn programs(words: &[&str], keys: &[String], k: &Known) -> (Vec<Hit>, bool) {
     let opened = said && !found.is_empty();
     let hit = |i: usize| {
         let a = &k.apps[i];
-        Hit { act: Act::Open(a.id.clone()), title: a.name.clone(), sub: "Uygulama".into() }
+        Hit { act: Act::Open(a.id.clone()), title: a.name.clone(), sub: say!("Uygulama", "App").into() }
     };
     (found.into_iter().map(hit).collect(), opened)
 }
@@ -179,18 +191,18 @@ fn one_off(w: &str, n: &str) -> bool {
 /// player can do now.
 fn media(keys: &[String], k: &Known) -> Option<Hit> {
     let playing = k.playing?;
-    let is_song = |w: &str| ["sark", "muzi", "parca"].iter().any(|s| w.starts_with(s));
+    let is_song = |w: &str| ["sark", "muzi", "parca"].iter().any(|s| w.starts_with(s)) || lang::english() && ["song", "songs", "music", "track"].contains(&w);
     if !keys.iter().any(|w| is_song(w)) {
         return None;
     }
     let mut what = None;
     for w in keys.iter().filter(|w| !is_song(w)) {
         let m = match w.as_str() {
-            "durdur" | "duraklat" | "kapat" | "dursun" => Media::Pause,
-            "devam" | "baslat" | "oynat" | "cal" | "ac" => Media::Play,
-            "sonraki" | "siradaki" | "atla" | "gec" | "degistir" => Media::Next,
-            "onceki" => Media::Prev,
-            "et" | "bir" | "don" => continue,
+            "durdur" | "duraklat" | "kapat" | "dursun" | "pause" | "stop" => Media::Pause,
+            "devam" | "baslat" | "oynat" | "cal" | "ac" | "play" | "resume" | "continue" | "start" => Media::Play,
+            "sonraki" | "siradaki" | "atla" | "gec" | "degistir" | "next" | "skip" => Media::Next,
+            "onceki" | "previous" | "last" => Media::Prev,
+            "et" | "bir" | "don" | "the" | "this" | "to" | "a" | "go" | "back" | "some" | "my" | "please" => continue,
             _ => return None,
         };
         // "önceki şarkıya geç"
@@ -199,13 +211,13 @@ fn media(keys: &[String], k: &Known) -> Option<Hit> {
         }
     }
     let title = match what? {
-        Media::Pause if playing => "Müziği duraklat",
-        Media::Play if !playing => "Çalmaya devam et",
-        Media::Next => "Sıradaki parça",
-        Media::Prev => "Önceki parça",
+        Media::Pause if playing => say!("Müziği duraklat", "Pause the music"),
+        Media::Play if !playing => say!("Çalmaya devam et", "Continue playing"),
+        Media::Next => say!("Sıradaki parça", "Next track"),
+        Media::Prev => say!("Önceki parça", "Previous track"),
         _ => return None,
     };
-    Some(Hit { act: Act::Media(what?), title: title.into(), sub: "Medya".into() })
+    Some(Hit { act: Act::Media(what?), title: title.into(), sub: say!("Medya", "Media").into() })
 }
 
 // ---------- notes ----------
@@ -213,6 +225,14 @@ fn media(keys: &[String], k: &Known) -> Option<Hit> {
 /// "not süt al", "not al: süt", "süt al diye not al".
 fn note_said(words: &[&str], keys: &[String]) -> Option<String> {
     let n = keys.len();
+    if lang::english() {
+        // "note buy milk", "take a note: buy milk", "write down buy milk"
+        const ASK: &[&[&str]] = &[&["take", "a", "note"], &["make", "a", "note"], &["add", "a", "note"], &["write", "down"], &["note", "down"], &["note"]];
+        if let Some(a) = ASK.iter().find(|a| n > a.len() && a.iter().zip(keys).all(|(a, k)| a == k)) {
+            let link = a.len() > 1 && is(keys.get(a.len()), &["to", "that", "about", "of"]) && n > a.len() + 1;
+            return Some(english::join(&words[a.len() + link as usize..]));
+        }
+    }
     if n > 2 && keys[n - 2] == "not" && is(keys.last(), &["al", "et", "ekle", "yaz"]) {
         let end = n - 2 - (n > 3 && keys[n - 3] == "diye") as usize;
         return Some(words[..end].join(" "));
@@ -229,19 +249,19 @@ fn note_said(words: &[&str], keys: &[String]) -> Option<String> {
 
 /// The sum, the conversion or the amount in another currency that the line asks for.
 fn value(words: &[&str], keys: &[String], k: &Known) -> Option<Hit> {
-    let typed = words.join(" ");
-    let said = spoken(words, keys);
+    let typed = english::join(words);
+    let said = asked(&typed).unwrap_or_else(|| spoken(words, keys));
     if !said.contains(|c: char| c.is_ascii_digit()) {
         return None;
     }
     match fx_eval(&said, k.rates) {
         Some(FxOutcome::Pending) => {
-            return Some(Hit { act: Act::Wait, title: "Kurlar alınıyor…".into(), sub: typed });
+            return Some(Hit { act: Act::Wait, title: say!("Kurlar alınıyor…", "Getting the rates…").into(), sub: typed });
         }
         Some(FxOutcome::Money { text, raw, from, to, rate }) if raw.is_finite() && from != to => {
-            let number = format!("{raw:.2}").trim_end_matches('0').trim_end_matches('.').replace('.', ",");
-            let old = if k.stale { " (çevrimdışı)" } else { "" };
-            let sub = format!("1 {from} = {}{old} · Kopyala", fx_money(rate, &to));
+            let number = format!("{raw:.2}").trim_end_matches('0').trim_end_matches('.').replace('.', &lang::point().to_string());
+            let old = if k.stale { say!(" (çevrimdışı)", " (offline)") } else { "" };
+            let sub = sayf!("1 {from} = {}{old} · Kopyala", "1 {from} = {}{old} · Copy", fx_money(rate, &to));
             return Some(Hit { act: Act::Copy(number), title: text, sub });
         }
         _ => {}
@@ -252,7 +272,7 @@ fn value(words: &[&str], keys: &[String], k: &Known) -> Option<Hit> {
             return None;
         }
         let done = calc::commit(&mut Vec::new(), s, true, 0.0).ok().flatten()?;
-        Some(Hit { act: Act::Copy(done.clipboard), title: done.text, sub: "Kopyala".into() })
+        Some(Hit { act: Act::Copy(done.clipboard), title: done.text, sub: say!("Kopyala", "Copy").into() })
     })
 }
 
@@ -270,6 +290,26 @@ fn is_sum(s: &str) -> bool {
     };
     c.iter().any(|c| "+*/×÷^%!√²³".contains(*c))
         || c.iter().enumerate().any(|(i, x)| matches!(x, '-' | '−' | 'x') && between(i))
+}
+
+/// An English question as a sum: "what is 20 percent of 250" as "20 % of 250", "3 times 4" as
+/// "3 * 4". `None` in Turkish and when nothing in the line had to be said another way.
+fn asked(typed: &str) -> Option<String> {
+    if !lang::english() {
+        return None;
+    }
+    let line = typed.to_lowercase();
+    let mut s = line.trim_end_matches(['?', ' ', '=']);
+    for lead in ["what is", "what's", "what’s", "how much is", "calculate", "convert"] {
+        s = s.strip_prefix(lead).unwrap_or(s).trim_start();
+    }
+    let mut s = format!(" {s} ");
+    for (a, b) in [
+        (" percent ", " % "), (" plus ", " + "), (" minus ", " - "), (" multiplied by ", " * "), (" times ", " * "), (" divided by ", " / "),
+    ] {
+        s = s.replace(a, b);
+    }
+    Some(s.trim().to_string()).filter(|s| *s != line)
 }
 
 /// The line as the calculator and the currency reader take it: numbers in figures, "artı" as "+",
@@ -350,7 +390,11 @@ fn number(w: &[String]) -> Option<(usize, f64)> {
     let unit = |w: &str| {
         ["bir", "iki", "uc", "dort", "bes", "alti", "yedi", "sekiz", "dokuz"].iter().position(|x| *x == w).map(|i| i + 1)
     };
+    // ("friday on call": an English word, not ten)
     let ten = |w: &str| {
+        if w == "on" && lang::english() {
+            return None;
+        }
         ["on", "yirmi", "otuz", "kirk", "elli", "altmis", "yetmis", "seksen", "doksan"].iter().position(|x| *x == w).map(|i| 10 * (i + 1))
     };
     let first = w.first()?.as_str();
@@ -397,11 +441,21 @@ enum Want {
 const DAYS: &[&str] = &[
     "bugun", "yarin", "gunu", "gun", "haftaya", "pazartesi", "sali", "carsamba", "persembe", "cuma", "cumartesi", "pazar",
 ];
-const PARTS: &[&str] = &["sabah", "ogle", "oglen", "aksam", "aksamustu", "gece"];
+const PARTS: &[&str] = &["sabah", "ogle", "oglen", "aksam", "aksamustu", "gece", "ikindi"];
 
 /// What the line asks for by name.
 fn wanted(keys: &[String]) -> Option<Want> {
     let any = |starts: &[&str]| keys.iter().any(|k| starts.iter().any(|s| k.starts_with(s)));
+    if lang::english() {
+        let one = |of: &[&str]| keys.iter().any(|k| of.contains(&k.as_str()));
+        if one(&["remind", "reminder", "alarm", "wake"]) || forget(keys, 0).is_some() {
+            return Some(Want::Remind);
+        } else if one(&["calendar", "event", "appointment", "meeting"]) || keys[0] == "schedule" {
+            return Some(Want::Event);
+        } else if one(&["timer", "countdown"]) {
+            return Some(Want::Timer);
+        }
+    }
     if any(&["hatirlat", "unutma", "unutturma", "animsat", "uyandir"]) || keys.iter().any(|k| k == "uyar") {
         Some(Want::Remind)
     } else if any(&["takvim", "randevu", "toplanti"]) {
@@ -416,6 +470,11 @@ fn wanted(keys: &[String]) -> Option<Want> {
 /// `keys` without the words at its ends that only say what to do with the rest. `timed`: a length
 /// of time was named, so "tut" and "kur" are such words too.
 fn bare(keys: &[String], timed: bool) -> std::ops::Range<usize> {
+    if lang::english()
+        && let Some(r) = bare_en(keys, timed)
+    {
+        return r;
+    }
     const ASK: &[&str] = &["hatirlat", "unutma", "unutturma", "animsat", "takvim", "sayac", "zamanlayici"];
     let asks = |w: &str| ASK.iter().any(|a| w.starts_with(a)) || w == "alarm" || w == "uyar";
     let said = keys.iter().any(|w| asks(w));
@@ -439,6 +498,66 @@ fn bare(keys: &[String], timed: bool) -> std::ops::Range<usize> {
         lo += 1;
     }
     lo..hi
+}
+
+/// "don't forget", from `at` on: where it ends.
+fn forget(keys: &[String], at: usize) -> Option<usize> {
+    (is(keys.get(at), &["don't", "dont"]) && is(keys.get(at + 1), &["forget"])).then_some(at + 2)
+}
+
+/// [`bare`] for English, where the request comes first: "remind me to …", "set a timer for …",
+/// "add … to my calendar". `None`: nothing English was asked.
+fn bare_en(keys: &[String], timed: bool) -> Option<std::ops::Range<usize>> {
+    const ASK: &[&str] = &["remind", "reminder", "timer", "countdown", "alarm", "calendar", "event"];
+    const ARTICLE: &[&str] = &["a", "an", "the", "my", "new", ""];
+    let skip = |mut i: usize, of: &[&str]| {
+        while is(keys.get(i), of) {
+            i += 1;
+        }
+        i
+    };
+    let (mut lo, mut hi) = (skip(0, &["please", ""]), keys.len());
+    let mut asked = false;
+    let verb = is(keys.get(lo), &["set", "start", "add", "put", "create", "make", "schedule"]);
+    if verb {
+        let next = skip(lo + 1, ARTICLE);
+        // "make tea" is what to do, "set a timer" and "add … to my calendar" are not
+        if next == hi || is(keys.get(next), ASK) || keys.iter().any(|k| k == "calendar") || keys[lo] == "schedule" {
+            (lo, asked) = (lo + 1, true);
+        }
+    }
+    let start = skip(lo, ARTICLE);
+    if let Some(n) = forget(keys, start) {
+        (lo, asked) = (n, true);
+    } else if is(keys.get(start), ASK) {
+        (lo, asked) = (skip(start + 1, &["me", ""]), true);
+    } else if start == hi {
+        lo = hi;
+    }
+    if asked || timed {
+        let link = skip(lo, &[""]);
+        if is(keys.get(link), &["to", "that", "about", "for", "of", "called", "and"]) {
+            lo = skip(link + 1, if keys[link] == "to" { &[""] } else { &["", "a", "an", "the"] });
+        }
+    }
+    while hi > lo {
+        let last = keys[hi - 1].as_str();
+        let me = last == "me" && hi > lo + 1 && keys[hi - 2] == "remind";
+        if last == "please" || last.is_empty() {
+            hi -= 1;
+        } else if me || ASK.contains(&last) && last != "event" {
+            hi -= 1 + me as usize;
+            asked = true;
+            while hi > lo && is(keys.get(hi - 1), &["to", "on", "in", "a", "an", "the", "my", "and", "with", ""]) {
+                hi -= 1;
+            }
+        } else if timed && ["for", "in", "and"].contains(&last) {
+            hi -= 1;
+        } else {
+            break;
+        }
+    }
+    (asked || timed && (lo, hi) != (0, keys.len())).then_some(lo..hi)
 }
 
 fn plan(words: &[&str], keys: &[String], c: Clock, k: &Known) -> Vec<Hit> {
@@ -485,7 +604,7 @@ fn reminder(at: i64, name: &str, c: Clock) -> Hit {
     Hit {
         act: Act::Remind { at, name: name.into() },
         title: name.into(),
-        sub: format!("Hatırlat · {}", remind::when_name(at, c)),
+        sub: sayf!("Hatırlat · {}", "Reminder · {}", remind::when_name(at, c)),
     }
 }
 
@@ -495,9 +614,9 @@ fn counted(secs: i64, name: String, want: Option<Want>, c: Clock, k: &Known) -> 
     let mut out = Vec::new();
     if (5..=DAY_SECS).contains(&secs) {
         let m = c.split(at).1;
-        let what = if k.counting { "çalışan süreyi değiştirir".into() } else { format!("{} biter", at_time((m / 60) as u8, (m % 60) as u8)) };
+        let what = if k.counting { say!("çalışan süreyi değiştirir", "replaces the running one").to_string() } else { sayf!("{} biter", "ends at {}", at_time((m / 60) as u8, (m % 60) as u8)) };
         let title = if name.is_empty() { length(secs) } else { format!("{name}, {}", length(secs)) };
-        out.push(Hit { act: Act::Timer { secs, name: name.clone() }, title, sub: format!("Zamanlayıcı · {what}") });
+        out.push(Hit { act: Act::Timer { secs, name: name.clone() }, title, sub: sayf!("Zamanlayıcı · {what}", "Timer · {what}") });
     }
     if !name.is_empty() && secs >= 60 {
         let r = reminder(at, &name, c);
@@ -508,8 +627,10 @@ fn counted(secs: i64, name: String, want: Option<Want>, c: Clock, k: &Known) -> 
 
 /// "1 saat 30 dakika"
 fn length(secs: i64) -> String {
-    let parts = [(secs / 3600, "saat"), (secs % 3600 / 60, "dakika"), (secs % 60, "saniye")];
-    parts.iter().filter(|p| p.0 > 0).map(|(n, u)| format!("{n} {u}")).collect::<Vec<_>>().join(" ")
+    let units = say!(["saat", "dakika", "saniye"], ["hour", "minute", "second"]);
+    let s = |n| if lang::english() && n > 1 { "s" } else { "" };
+    let parts = [secs / 3600, secs % 3600 / 60, secs % 60];
+    parts.iter().zip(units).filter(|p| *p.0 > 0).map(|(n, u)| format!("{n} {u}{}", s(*n))).collect::<Vec<_>>().join(" ")
 }
 
 /// On a day, at a time.
@@ -517,13 +638,13 @@ fn planned(day: i64, time: Option<i64>, name: String, want: Option<Want>, c: Clo
     let at = c.at(day, time.unwrap_or(remind::MORNING));
     let when = match time {
         Some(_) => remind::when_name(at, c),
-        None => format!("{}, tüm gün", remind::day_name(at, c)),
+        None => sayf!("{}, tüm gün", "{}, all day", remind::day_name(at, c)),
     };
     let t = time.map_or_else(|| when::ALL_DAY.to_string(), |m| format!("{:02}:{:02}", m / 60, m % 60));
     let mut out = vec![Hit {
         act: Act::Event(Entry { day, t, text: name.clone() }),
         title: name.clone(),
-        sub: format!("Takvim · {when}"),
+        sub: sayf!("Takvim · {when}", "Calendar · {when}"),
     }];
     if at > c.now {
         out.insert(if want == Some(Want::Remind) { 0 } else { 1 }, reminder(at, &name, c));
@@ -666,6 +787,7 @@ fn clear(words: &[&str], keys: &[String]) -> Vec<String> {
                 "ogle" | "oglen" => "12",
                 "aksam" => "8",
                 "gece" => "11",
+                "ikindi" => "3",
                 _ => "",
             };
             if !h.is_empty() {
@@ -674,6 +796,7 @@ fn clear(words: &[&str], keys: &[String]) -> Vec<String> {
         }
         i += 1;
     }
+    out.retain(|w| !w.is_empty());
     out
 }
 
@@ -715,6 +838,55 @@ mod tests {
             Act::Note(t) => format!("note {t}"),
             Act::Media(m) => format!("media {m:?}"),
         }
+    }
+
+    /// The English lines, with the rows and the names they get.
+    #[test]
+    fn asked_in_english() {
+        for (line, want) in [
+            ("10 min tea", "timer 600 Tea"),
+            ("set a timer for 10 minutes", "timer 600 "),
+            ("set a 10 minute timer for the pasta", "timer 600 Pasta"),
+            ("half an hour", "timer 1800 "),
+            ("1h30m study", "timer 5400 Study"),
+            ("in 15 minutes join the meeting", "timer 900 Join the meeting"),
+            ("remind me to call mom tomorrow at 7 pm", "remind Tomorrow 19:00 | Call mom"),
+            ("remind me in 20 minutes to turn off the oven", "remind Today 14:20 | Turn off the oven"),
+            ("call mom tonight remind me", "remind Today 20:00 | Call mom"),
+            ("tomorrow morning remind me to take out the bin", "remind Tomorrow 09:00 | Take out the bin"),
+            ("wake me up at 7 am", "remind Tomorrow 07:00 | Wake me up"),
+            ("don't forget to pay the bill on friday", "remind Friday 09:00 | Pay the bill"),
+            ("tomorrow 3 pm dentist", "event Tomorrow 15:00 | Dentist"),
+            ("dentist tomorrow 3pm", "event Tomorrow 15:00 | Dentist"),
+            ("add dentist friday at 3 to my calendar", "event Friday 15:00 | Dentist"),
+            ("schedule lunch with Ann for friday 12:30", "event Friday 12:30 | Lunch with Ann"),
+            ("meeting tomorrow afternoon", "event Tomorrow 15:00 | Meeting"),
+            ("team meeting jan 15 at 10 am", "event 15 January 2027 10:00 | Team meeting"),
+            ("open spotify", "open Spotify"),
+            ("spo", "open Spotify"),
+            ("pause the music", "media Pause"),
+            ("next song", "media Next"),
+            ("note buy milk", "note Buy milk"),
+            ("take a note: call the bank tomorrow", "note Call the bank tomorrow"),
+            ("50 dollars to euros", "= €25.00"),
+            ("12% of 80", "= 9.6"),
+            ("what is 20 percent of 250?", "= 50"),
+            ("1,250.5*2", "= 2,501"),
+            ("3 times 4", "= 12"),
+            ("5 km to mi", "= 3.1069 mi"),
+            ("5 miles to km", "= 8.0467 km"),
+            ("150 pounds to kg", "= 68.0389 kg"),
+            ("ideas for the summer", "note Ideas for the summer"),
+            // Turkish goes on working
+            ("yarın 15:00 dişçi", "event Tomorrow 15:00 | Dişçi"),
+            ("10 dk çay", "timer 600 Çay"),
+        ] {
+            assert_eq!(lang::in_english(|| first(line)), want, "{line}");
+        }
+        let hits = lang::in_english(|| read_all("10 min tea"));
+        assert_eq!((hits[0].title.as_str(), hits[0].sub.as_str()), ("Tea, 10 minutes", "Timer · ends at 14:10"));
+        assert_eq!((hits[1].title.as_str(), hits[1].sub.as_str()), ("Tea", "Reminder · Today 14:10"));
+        assert_eq!(hits[2].act, Act::Note("10 min tea".into()));
     }
 
     #[test]

@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use serde_json::{Map, Value, json};
 
 use crate::clips::lower_tr;
+use crate::say;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct App {
@@ -185,11 +186,11 @@ pub fn layout(apps: &[App], used: &HashMap<String, Used>, q: &str) -> (Vec<Cell>
     let mut y = 0;
     let top = if q.trim().is_empty() { top(apps, used) } else { Vec::new() };
     if !top.is_empty() {
-        cells.push(Cell { kind: Kind::Label("Sık açılanlar"), col: 0, y, h: LABEL_H });
+        cells.push(Cell { kind: Kind::Label(say!("Sık açılanlar", "Often opened")), col: 0, y, h: LABEL_H });
         y += LABEL_H;
         cells.extend(top.iter().enumerate().map(|(c, &i)| Cell { kind: Kind::Tile(i), col: c, y, h: TILE_H }));
         y += TILE_H + GAP;
-        cells.push(Cell { kind: Kind::Label("Tüm uygulamalar"), col: 0, y, h: LABEL_H });
+        cells.push(Cell { kind: Kind::Label(say!("Tüm uygulamalar", "All apps")), col: 0, y, h: LABEL_H });
         y += LABEL_H;
     }
     let found = find(apps, q);

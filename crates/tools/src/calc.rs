@@ -1,10 +1,11 @@
 //! Calculator: natural-language input, units, history. Translation of app.js "calculator" block
 //! (`UNITS`, `convert`, `calcEval`, `nfmt` and the evaluation parts of `vCalc`, lines ~1588-1665).
 
-use crate::js::{
+use crate::js::{marks, 
     group_tr, fixed_half_up, is_js_space, js_pow, js_round, num_to_string, parse_float_prefix, to_exponential6,
     to_precision12, trim,
 };
+use adacik_core::{lang, say};
 
 /// Result of an evaluation: the value plus a display unit when the input was a conversion.
 #[derive(Debug, Clone, PartialEq)]
@@ -59,28 +60,40 @@ enum Kind {
     Temp,
 }
 
-/// app.js `UNITS`: name -> (kind, factor to the base unit). Temperature has no factor. The Turkish
-/// names are ours.
+/// The short name of a unit written out in Turkish or English; anything else stays as it is.
+fn short(name: &str) -> &str {
+    match name {
+        "metre" | "metres" | "meter" | "meters" => "m",
+        "kilometre" | "kilometres" | "kilometer" | "kilometers" => "km",
+        "santim" | "santimetre" | "centimetre" | "centimetres" | "centimeter" | "centimeters" => "cm",
+        "milimetre" | "millimetre" | "millimetres" | "millimeter" | "millimeters" => "mm",
+        "mil" | "mile" | "miles" => "mi",
+        "yard" | "yards" => "yd",
+        "foot" | "feet" => "ft",
+        "inç" | "inch" | "inches" => "in",
+        "kilo" | "kilos" | "kilogram" | "kilograms" => "kg",
+        "gram" | "grams" | "gr" => "g",
+        "pound" | "pounds" => "lb",
+        "ounce" | "ounces" => "oz",
+        "ton" | "tonne" | "tonnes" => "t",
+        "litre" | "litres" | "liter" | "liters" | "lt" => "l",
+        "gallon" | "gallons" => "gal",
+        "cups" => "cup",
+        "saniye" | "sn" | "second" | "seconds" => "s",
+        "dakika" | "dk" | "minute" | "minutes" | "mins" => "min",
+        "saat" | "sa" | "hour" | "hours" | "hrs" => "h",
+        "gün" => "day",
+        "hafta" | "weeks" => "week",
+        "celsius" => "c",
+        "fahrenheit" => "f",
+        "kelvin" => "k",
+        n => n,
+    }
+}
+
+/// app.js `UNITS`: short name -> (kind, factor to the base unit). Temperature has no factor.
 fn unit_info(name: &str) -> Option<(Kind, f64)> {
     use Kind::*;
-    let name = match name {
-        "metre" => "m",
-        "kilometre" => "km",
-        "santim" | "santimetre" => "cm",
-        "milimetre" => "mm",
-        "mil" => "mi",
-        "inç" => "in",
-        "kilo" | "kilogram" => "kg",
-        "gram" | "gr" => "g",
-        "ton" => "t",
-        "litre" | "lt" => "l",
-        "saniye" | "sn" => "s",
-        "dakika" | "dk" => "min",
-        "saat" | "sa" => "h",
-        "gün" => "day",
-        "hafta" => "week",
-        n => n,
-    };
     Some(match name {
         "m" => (Len, 1.0),
         "km" => (Len, 1000.0),
@@ -120,6 +133,7 @@ fn unit_info(name: &str) -> Option<(Kind, f64)> {
 
 /// app.js `convert(v, a, b)`.
 pub fn convert(v: f64, a: &str, b: &str) -> Result<f64, CalcError> {
+    let (a, b) = (short(a), short(b));
     let (ka, fa) = unit_info(a).ok_or(CalcError::Units)?;
     let (kb, fb) = unit_info(b).ok_or(CalcError::Units)?;
     if ka != kb {
@@ -617,7 +631,7 @@ fn ungroup(s: &str, sep: fn(char) -> bool) -> String {
 /// `Ok(None)` is the reference's `null` (empty input).
 /// `deg` = trig functions work in degrees; `ans` = value of the `ans` constant.
 pub fn calc_eval(src: &str, deg: bool, ans: f64) -> Result<Option<CalcResult>, CalcError> {
-    calc_eval_plain(&ungroup(src, |c| c == '.'), deg, ans)
+    calc_eval_plain(&ungroup(&marks(src), |c| c == '.'), deg, ans)
 }
 
 /// [`calc_eval`] for text whose dots are decimal points already.
@@ -674,7 +688,7 @@ fn round_unit(v: f64) -> f64 {
 /// very large/small values; "Hata" for NaN/Infinity.
 pub fn nfmt(v: f64) -> String {
     if !v.is_finite() {
-        return "Hata".into();
+        return say!("Hata", "Error").into();
     }
     let r = tidy(v);
     if r.abs() >= 1e15 || (r != 0.0 && r.abs() < 1e-9) {
@@ -688,7 +702,7 @@ pub fn nfmt(v: f64) -> String {
     }
     out.push_str(&group_tr(&i));
     if !f.is_empty() {
-        out.push(',');
+        out.push(lang::point());
         out.push_str(f);
     }
     out
@@ -744,7 +758,7 @@ pub fn commit(hist: &mut Vec<CalcHistEntry>, src: &str, deg: bool, ans: f64) -> 
 /// A number as this calculator reads it back: a decimal comma, because "1.125" is one thousand
 /// one hundred twenty-five here.
 fn input_text(v: f64) -> String {
-    num_to_string(v).replace('.', ",")
+    num_to_string(v).replace('.', &lang::point().to_string())
 }
 
 /// vCalc history row click: `cx.value = String(h.v)`.
@@ -864,6 +878,22 @@ mod tests {
         assert_eq!(ev("200+(10%)"), "200,1");
         assert_eq!(ev("10%+5%"), "0,15");
         assert_eq!(ev("5+12% of 50"), "11");
+    }
+
+    #[test]
+    fn english_units() {
+        for (line, want) in [
+            ("5 miles to km", 8.04672),
+            ("10 inches in cm", 25.4),
+            ("6 feet to meters", 1.8288),
+            ("150 pounds to kg", 68.0388555),
+            ("350 fahrenheit to celsius", 176.6667),
+            ("0 celsius to fahrenheit", 32.0),
+            ("90 minutes to hours", 1.5),
+        ] {
+            let v = calc_eval(line, false, 0.0).ok().flatten().unwrap_or_else(|| panic!("{line}")).v;
+            assert!((v - want).abs() < 1e-3, "{line}: {v}");
+        }
     }
 
     #[test]

@@ -5,6 +5,7 @@
 use std::time::Duration;
 
 use crate::http::{self, Error};
+use adacik_core::say;
 
 /// calsync.js: `AbortController` after 20 s.
 const TIMEOUT: Duration = Duration::from_secs(20);
@@ -31,7 +32,7 @@ fn message(e: &Error) -> String {
     match e {
         Error::Status(s) => format!("HTTP {s}"),
         // ERROR_WINHTTP_TIMEOUT, or our own read deadline
-        Error::TimedOut | Error::Win(_, 12002) => "Zaman aşımı".into(),
+        Error::TimedOut | Error::Win(_, 12002) => say!("Zaman aşımı", "Timed out").into(),
         _ => "fetch failed".into(),
     }
 }

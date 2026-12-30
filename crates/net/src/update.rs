@@ -28,6 +28,7 @@ use adacik_core::event::{Event, EventSender};
 use adacik_core::update::{self as upd, Status, UpdateState};
 
 use crate::http;
+use adacik_core::{say, sayf};
 
 /// The release feed of the published app (package.json `build.publish`).
 const RELEASE_API: &str = "https://api.github.com/repos/MFurkanOzcelik/nesos/releases/latest";
@@ -166,39 +167,39 @@ fn run(
         Source::GitHub => {
             let c = client()?;
             let release = c.get_json(RELEASE_API, STEP_TIMEOUT).map_err(net_err)?;
-            let (_tag, assets) = upd::release_assets(&release).ok_or("Sürüm bilgisi okunamadı")?;
-            let yml_url = upd::asset_url(&assets, "latest.yml").ok_or("Sürümde latest.yml yok")?.to_string();
+            let (_tag, assets) = upd::release_assets(&release).ok_or(say!("Sürüm bilgisi okunamadı", "The version information could not be read"))?;
+            let yml_url = upd::asset_url(&assets, "latest.yml").ok_or(say!("Sürümde latest.yml yok", "The release has no latest.yml"))?.to_string();
             let text = c.get_limited(&yml_url, STEP_TIMEOUT, MAX_FEED).map_err(net_err)?;
-            let feed = upd::parse_feed(&String::from_utf8_lossy(&text)).ok_or("latest.yml okunamadı")?;
+            let feed = upd::parse_feed(&String::from_utf8_lossy(&text)).ok_or(say!("latest.yml okunamadı", "latest.yml could not be read"))?;
             (feed, Box::new(move |name: &str| upd::asset_url(&assets, name).map(|u| Loc::Url(u.to_string()))))
         }
         Source::Test(base) if base.starts_with("http://") || base.starts_with("https://") => {
             let base = base.trim_end_matches('/').to_string();
             let text = client()?.get_limited(&format!("{base}/latest.yml"), STEP_TIMEOUT, MAX_FEED).map_err(net_err)?;
-            let feed = upd::parse_feed(&String::from_utf8_lossy(&text)).ok_or("latest.yml okunamadı")?;
+            let feed = upd::parse_feed(&String::from_utf8_lossy(&text)).ok_or(say!("latest.yml okunamadı", "latest.yml could not be read"))?;
             (feed, Box::new(move |name: &str| Some(Loc::Url(format!("{base}/{}", http::encode_component(name))))))
         }
         Source::Test(folder) => {
             let folder = PathBuf::from(folder);
-            let text = fs::read_to_string(folder.join("latest.yml")).map_err(|e| format!("latest.yml okunamadı ({e})"))?;
-            let feed = upd::parse_feed(&text).ok_or("latest.yml okunamadı")?;
+            let text = fs::read_to_string(folder.join("latest.yml")).map_err(|e| sayf!("latest.yml okunamadı ({e})", "latest.yml could not be read ({e})"))?;
+            let feed = upd::parse_feed(&text).ok_or(say!("latest.yml okunamadı", "latest.yml could not be read"))?;
             (feed, Box::new(move |name: &str| Some(Loc::File(folder.join(name)))))
         }
     };
     if !upd::is_update(&feed.version, current) {
         return Ok(None);
     }
-    let file = upd::pick_installer(&feed).ok_or("latest.yml'de kurulum dosyası yok")?;
-    let name = upd::safe_file_name(&file.url).ok_or("Geçersiz dosya adı")?;
+    let file = upd::pick_installer(&feed).ok_or(say!("latest.yml'de kurulum dosyası yok", "latest.yml names no setup file"))?;
+    let name = upd::safe_file_name(&file.url).ok_or(say!("Geçersiz dosya adı", "Invalid file name"))?;
     if file.size.is_some_and(|s| s > MAX_INSTALLER) {
-        return Err("Kurulum dosyası çok büyük".into());
+        return Err(say!("Kurulum dosyası çok büyük", "The setup file is too large").into());
     }
     let version = feed.version.clone();
     let progress = |p: u8| {
         send(UpdateState { status: Status::Downloading, version: version.clone(), percent: p, ..Default::default() }, None)
     };
     progress(0);
-    fs::create_dir_all(dir).map_err(|e| format!("İndirme klasörü açılamadı ({e})"))?;
+    fs::create_dir_all(dir).map_err(|e| sayf!("İndirme klasörü açılamadı ({e})", "The download folder could not be opened ({e})"))?;
     let dest = dir.join(&name);
     // Downloaded before (an earlier run that did not install): reused if it still verifies.
     if dest.is_file() && verify_file(&dest, file) {
@@ -210,8 +211,8 @@ fn run(
     let part = dir.join(format!("{name}.part"));
     let _ = fs::remove_file(&part);
     let result = (|| -> Result<(), String> {
-        let mut out = fs::File::create(&part).map_err(|e| format!("Dosya yazılamadı ({e})"))?;
-        let mut hash = crate::sha512::Sha512::new().ok_or("SHA-512 kullanılamıyor")?;
+        let mut out = fs::File::create(&part).map_err(|e| sayf!("Dosya yazılamadı ({e})", "The file could not be written ({e})"))?;
+        let mut hash = crate::sha512::Sha512::new().ok_or(say!("SHA-512 kullanılamıyor", "SHA-512 is not available"))?;
         let mut done: u64 = 0;
         let total = std::cell::Cell::new(file.size.unwrap_or(0));
         let mut shown = 0u8;
@@ -228,7 +229,7 @@ fn run(
             }
             true
         };
-        match locate(&name).ok_or("Kurulum dosyası sürümde yok")? {
+        match locate(&name).ok_or(say!("Kurulum dosyası sürümde yok", "The setup file is not in the release"))? {
             Loc::Url(u) => {
                 client()?
                     .get_stream(&u, STEP_TIMEOUT, None, MAX_INSTALLER, &mut |len| {
@@ -239,27 +240,27 @@ fn run(
                     .map_err(net_err)?;
             }
             Loc::File(p) => {
-                let mut src = fs::File::open(&p).map_err(|e| format!("Kurulum dosyası okunamadı ({e})"))?;
+                let mut src = fs::File::open(&p).map_err(|e| sayf!("Kurulum dosyası okunamadı ({e})", "The setup file could not be read ({e})"))?;
                 let mut buf = vec![0u8; 64 * 1024];
                 loop {
-                    let n = src.read(&mut buf).map_err(|e| format!("Kurulum dosyası okunamadı ({e})"))?;
+                    let n = src.read(&mut buf).map_err(|e| sayf!("Kurulum dosyası okunamadı ({e})", "The setup file could not be read ({e})"))?;
                     if n == 0 {
                         break;
                     }
                     if !write(&buf[..n]) {
-                        return Err("Dosya yazılamadı".into());
+                        return Err(say!("Dosya yazılamadı", "The file could not be written").into());
                     }
                 }
             }
         }
-        out.flush().map_err(|e| format!("Dosya yazılamadı ({e})"))?;
+        out.flush().map_err(|e| sayf!("Dosya yazılamadı ({e})", "The file could not be written ({e})"))?;
         drop(out);
         if file.size.is_some_and(|s| s != done) {
-            return Err(format!("Boyut uyuşmuyor ({done} / {})", file.size.unwrap_or(0)));
+            return Err(sayf!("Boyut uyuşmuyor ({done} / {})", "The size does not match ({done} / {})", file.size.unwrap_or(0)));
         }
-        let digest = hash.finish().ok_or("SHA-512 hesaplanamadı")?;
+        let digest = hash.finish().ok_or(say!("SHA-512 hesaplanamadı", "SHA-512 could not be computed"))?;
         if !upd::sha512_matches(&file.sha512, &digest) {
-            return Err("Doğrulama başarısız: SHA-512 uyuşmuyor".into());
+            return Err(say!("Doğrulama başarısız: SHA-512 uyuşmuyor", "Verification failed: SHA-512 does not match").into());
         }
         Ok(())
     })();
@@ -268,7 +269,7 @@ fn run(
         return Err(e);
     }
     let _ = fs::remove_file(&dest);
-    fs::rename(&part, &dest).map_err(|e| format!("Dosya taşınamadı ({e})"))?;
+    fs::rename(&part, &dest).map_err(|e| sayf!("Dosya taşınamadı ({e})", "The file could not be moved ({e})"))?;
     Ok(Some((version, dest)))
 }
 
@@ -305,12 +306,12 @@ fn clean(dir: &Path, keep: &str) {
 
 fn net_err(e: http::Error) -> String {
     match e {
-        http::Error::Win(_, 12007) => "Sunucu bulunamadı (çevrimdışı?)".into(),
-        http::Error::Win(_, 12002) | http::Error::TimedOut => "Zaman aşımı".into(),
-        http::Error::Win(_, 12029) => "Sunucuya bağlanılamadı".into(),
-        http::Error::Status(404) => "Sürüm bulunamadı (HTTP 404)".into(),
-        http::Error::Status(s) => format!("Sunucu hatası (HTTP {s})"),
-        http::Error::Write => "Dosya yazılamadı".into(),
+        http::Error::Win(_, 12007) => say!("Sunucu bulunamadı (çevrimdışı?)", "Server not found (offline?)").into(),
+        http::Error::Win(_, 12002) | http::Error::TimedOut => say!("Zaman aşımı", "Timed out").into(),
+        http::Error::Win(_, 12029) => say!("Sunucuya bağlanılamadı", "Could not connect to the server").into(),
+        http::Error::Status(404) => say!("Sürüm bulunamadı (HTTP 404)", "Release not found (HTTP 404)").into(),
+        http::Error::Status(s) => sayf!("Sunucu hatası (HTTP {s})", "Server error (HTTP {s})"),
+        http::Error::Write => say!("Dosya yazılamadı", "The file could not be written").into(),
         other => other.to_string(),
     }
 }

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<html lang="{{tr|en}}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)"><meta name="theme-color" content="#f2f2f5" media="(prefers-color-scheme: light)">
 <meta name="apple-mobile-web-app-capable" content="yes"><link rel="manifest" href="/manifest.json">
 <meta name="referrer" content="no-referrer">
@@ -84,20 +84,20 @@ body.off .gone{display:flex}
 .toast.show{transform:translate(-50%,0) scale(1)}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style></head><body>
-<header><div class="brand"><span class="logo"></span>Nesos</div><div class="st" id="st"><b></b><span>Bağlanıyor…</span></div></header>
+<header><div class="brand"><span class="logo"></span>Nesos</div><div class="st" id="st"><b></b><span>{{Bağlanıyor…|Connecting…}}</span></div></header>
 <div id="list"></div>
 <footer>
-  <div class="quick"><button class="chip" id="clip"><svg viewBox="0 0 24 24"><rect x="6" y="4" width="12" height="17" rx="2.5"/><path d="M9.5 4h5v3h-5z"/></svg>Panodakini gönder</button><button class="chip" id="dlall" hidden><svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg><span>Tümünü indir</span></button></div>
+  <div class="quick"><button class="chip" id="clip"><svg viewBox="0 0 24 24"><rect x="6" y="4" width="12" height="17" rx="2.5"/><path d="M9.5 4h5v3h-5z"/></svg>{{Panodakini gönder|Send the clipboard}}</button><button class="chip" id="dlall" hidden><svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg><span>{{Tümünü indir|Download all}}</span></button></div>
   <div class="composer">
-    <button class="ib" id="pick" aria-label="Dosya gönder"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
-    <textarea id="txt" rows="1" placeholder="Bilgisayara mesaj yaz"></textarea>
-    <button class="ib" id="send" aria-label="Gönder" disabled><svg viewBox="0 0 24 24"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"/></svg></button>
+    <button class="ib" id="pick" aria-label="{{Dosya gönder|Send a file}}"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+    <textarea id="txt" rows="1" placeholder="{{Bilgisayara mesaj yaz|Write to the computer}}"></textarea>
+    <button class="ib" id="send" aria-label="{{Gönder|Send}}" disabled><svg viewBox="0 0 24 24"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"/></svg></button>
   </div>
   <input type="file" id="file" multiple hidden>
 </footer>
 <div class="gone" id="gone"><div class="ei"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6" rx="1.2"/><rect x="14" y="4" width="6" height="6" rx="1.2"/><rect x="4" y="14" width="6" height="6" rx="1.2"/><path d="M14 14h2.5v2.5H14zM17.5 17.5H20V20h-2.5zM14 20h1M20 14v1"/></svg></div>
-  <h2>Bağlı değil</h2><p>Telefonu bilgisayara bağlamak için:</p>
-  <ol><li><i>1</i>Bilgisayarda imleci adaya götür</li><li><i>2</i>Telefon sayfasını aç</li><li><i>3</i>QR kodu telefon kamerasıyla okut</li></ol></div>
+  <h2>{{Bağlı değil|Not connected}}</h2><p>{{Telefonu bilgisayara bağlamak için:|To connect your phone to the computer:}}</p>
+  <ol><li><i>1</i>{{Bilgisayarda imleci adaya götür|On the computer, point at the island}}</li><li><i>2</i>{{Telefon sayfasını aç|Open the Phone page}}</li><li><i>3</i>{{QR kodu telefon kamerasıyla okut|Scan the QR code with the phone’s camera}}</li></ol></div>
 <div class="toast" id="toast"></div>
 <script src="/nacl.js"></script><script src="/p.js"></script>
 </body></html>

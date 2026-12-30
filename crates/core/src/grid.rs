@@ -6,6 +6,7 @@
 //! edit mode does, like `layout()` there ([`layout`], [`move_tile`], [`hide_tile`],
 //! [`resize_tile`]).
 
+use crate::lang::english;
 use crate::settings::Settings;
 
 pub const COLS: u8 = 4;
@@ -40,11 +41,11 @@ impl Design {
 
 pub struct TileDef {
     pub id: &'static str,
-    /// Tile label (`TILES[id].name`).
-    pub name: &'static str,
+    /// Tile label (`TILES[id].name`), Turkish and English like the title.
+    names: [&'static str; 2],
     /// Header title of the page the tile opens (`TITLES`); for tiles that act instead of opening a
     /// page (DND, screenshot, OCR) it is the tile name for now.
-    pub title: &'static str,
+    titles: [&'static str; 2],
     /// Allowed designs, the first is the default (`ALLOWED`, falling back to small/wide).
     allowed: &'static [Design],
 }
@@ -54,37 +55,47 @@ const BIG_WIDE: &[Design] = &[Big, Wide];
 const WIDE_SMALL: &[Design] = &[Wide, Small];
 const SMALL_WIDE: &[Design] = &[Small, Wide];
 
-const fn t(id: &'static str, name: &'static str, title: &'static str, allowed: &'static [Design]) -> TileDef {
-    TileDef { id, name, title, allowed }
+const fn t(id: &'static str, names: [&'static str; 2], titles: [&'static str; 2], allowed: &'static [Design]) -> TileDef {
+    TileDef { id, names, titles, allowed }
+}
+
+impl TileDef {
+    pub fn name(&self) -> &'static str {
+        self.names[english() as usize]
+    }
+
+    pub fn title(&self) -> &'static str {
+        self.titles[english() as usize]
+    }
 }
 
 /// `TILES`, in `DEFAULT_ORDER`. Electron's "coffee" (keep the screen awake) tile is dropped on
 /// purpose (user decision 2026-12-08); a saved "coffee" id is ignored like any unknown id.
 pub const TILES: &[TileDef] = &[
-    t("timer", "Zamanlayıcı", "Zamanlayıcı", BIG_WIDE),
-    t("media", "Medya", "Medya", BIG_WIDE),
-    t("clipboard", "Pano", "Pano", BIG_WIDE),
-    t("text", "Metin araçları", "Metin araçları", SMALL_WIDE),
-    t("launch", "Hızlı başlat", "Hızlı başlat", SMALL_WIDE),
-    t("shot", "Ekran görüntüsü", "Ekran görüntüsü", SMALL_WIDE),
-    t("shelf", "Dosya rafı", "Dosya rafı", SMALL_WIDE),
-    t("dnd", "Rahatsız etme", "Rahatsız etme", WIDE_SMALL),
-    t("notes", "Notlar", "Notlar", WIDE_SMALL),
-    t("pick", "Renk seçici", "Renk seçici", SMALL_WIDE),
-    t("calc", "Hesap makinesi", "Hesap makinesi", SMALL_WIDE),
-    t("monitor", "Sistem izleyici", "Sistem izleyici", SMALL_WIDE),
-    t("settings", "Ayarlar", "Ayarlar", SMALL_WIDE),
-    t("calendar", "Takvim", "Takvim", WIDE_SMALL),
-    t("start", "Başlat", "Başlat", WIDE_SMALL),
-    t("qr", "QR kod", "QR kod", SMALL_WIDE),
-    t("ocr", "Metin yakala", "Metin yakala", SMALL_WIDE),
-    t("translate", "Çeviri", "Çeviri", SMALL_WIDE),
-    t("fx", "Döviz", "Döviz çevirici", SMALL_WIDE),
-    t("phonelink", "Telefon", "Telefon bağlantısı", SMALL_WIDE),
-    t("notifs", "Bildirimler", "Bildirimler", SMALL_WIDE),
+    t("timer", ["Zamanlayıcı", "Timer"], ["Zamanlayıcı", "Timer"], BIG_WIDE),
+    t("media", ["Medya", "Media"], ["Medya", "Media"], BIG_WIDE),
+    t("clipboard", ["Pano", "Clipboard"], ["Pano", "Clipboard"], BIG_WIDE),
+    t("text", ["Metin araçları", "Text tools"], ["Metin araçları", "Text tools"], SMALL_WIDE),
+    t("launch", ["Hızlı başlat", "Quick launch"], ["Hızlı başlat", "Quick launch"], SMALL_WIDE),
+    t("shot", ["Ekran görüntüsü", "Screenshot"], ["Ekran görüntüsü", "Screenshot"], SMALL_WIDE),
+    t("shelf", ["Dosya rafı", "File shelf"], ["Dosya rafı", "File shelf"], SMALL_WIDE),
+    t("dnd", ["Rahatsız etme", "Do not disturb"], ["Rahatsız etme", "Do not disturb"], WIDE_SMALL),
+    t("notes", ["Notlar", "Notes"], ["Notlar", "Notes"], WIDE_SMALL),
+    t("pick", ["Renk seçici", "Colour picker"], ["Renk seçici", "Colour picker"], SMALL_WIDE),
+    t("calc", ["Hesap makinesi", "Calculator"], ["Hesap makinesi", "Calculator"], SMALL_WIDE),
+    t("monitor", ["Sistem izleyici", "System monitor"], ["Sistem izleyici", "System monitor"], SMALL_WIDE),
+    t("settings", ["Ayarlar", "Settings"], ["Ayarlar", "Settings"], SMALL_WIDE),
+    t("calendar", ["Takvim", "Calendar"], ["Takvim", "Calendar"], WIDE_SMALL),
+    t("start", ["Başlat", "Start"], ["Başlat", "Start"], WIDE_SMALL),
+    t("qr", ["QR kod", "QR code"], ["QR kod", "QR code"], SMALL_WIDE),
+    t("ocr", ["Metin yakala", "Capture text"], ["Metin yakala", "Capture text"], SMALL_WIDE),
+    t("translate", ["Çeviri", "Translation"], ["Çeviri", "Translation"], SMALL_WIDE),
+    t("fx", ["Döviz", "Currency"], ["Döviz çevirici", "Currency converter"], SMALL_WIDE),
+    t("phonelink", ["Telefon", "Phone"], ["Telefon bağlantısı", "Phone link"], SMALL_WIDE),
+    t("notifs", ["Bildirimler", "Notifications"], ["Bildirimler", "Notifications"], SMALL_WIDE),
     // not in Electron; last, so it takes a free cell and moves nothing
-    t("remind", "Hatırlatma", "Hatırlatmalar", SMALL_WIDE),
-    t("mixer", "Ses", "Ses", SMALL_WIDE),
+    t("remind", ["Hatırlatma", "Reminder"], ["Hatırlatmalar", "Reminders"], SMALL_WIDE),
+    t("mixer", ["Ses", "Volume"], ["Ses", "Volume"], SMALL_WIDE),
 ];
 
 pub fn tile(id: &str) -> Option<&'static TileDef> {

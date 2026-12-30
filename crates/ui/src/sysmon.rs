@@ -14,6 +14,7 @@ use adacik_core::sysmon::{self, CpuTimes, Group, History, NetBytes, Stats, TopPr
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::{Ctx, Island, MonRow, SysMon, now_ms, with_ctx};
+use adacik_core::{lang, sayf};
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 enum Shown {
@@ -102,12 +103,12 @@ impl Ctx {
         st.hist.push(&s);
         let h = &st.hist;
         let round = |v: f64| (v + 0.5).floor() as i64;
-        g.set_cpu_v(SharedString::from(format!("%{}", round(s.cpu))));
+        g.set_cpu_v(lang::percent(round(s.cpu)).into());
         g.set_cpu_sub(sysmon::cpu_sub(&s).into());
-        g.set_mem_v(SharedString::from(format!("%{}", round(s.mem_pct()))));
+        g.set_mem_v(lang::percent(round(s.mem_pct())).into());
         g.set_mem_sub(sysmon::mem_sub(&s).into());
         g.set_net_v(SharedString::from(format!("↓ {}", sysmon::fmt_rate(s.down))));
-        g.set_net_sub(SharedString::from(format!("↑ {} yükleme", sysmon::fmt_rate(s.up))));
+        g.set_net_sub(SharedString::from(sayf!("↑ {} yükleme", "↑ {} up", sysmon::fmt_rate(s.up))));
         g.set_disk_sub(sysmon::disk_sub(&s).into());
         g.set_disk_frac(s.disk_used_frac() as f32);
         g.set_disk_full(sysmon::disk_full(&s));

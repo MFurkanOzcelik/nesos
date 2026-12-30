@@ -20,6 +20,7 @@ use serde_json::{Value, json};
 
 use crate::http::{Client, encode_component};
 use crate::{STACK, cng};
+use adacik_core::say;
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 const USER_AGENT: &str = "Nesos/1.4";
@@ -36,7 +37,7 @@ const LIMIT: u32 = 10;
 const START_TRIES: u32 = 15;
 const START_STEP: Duration = Duration::from_secs(1);
 
-const DONE_PAGE: &str = "<!doctype html><html lang=tr><meta charset=utf-8><title>Nesos</title><body style=\"font:16px Segoe UI,sans-serif;display:grid;place-items:center;height:90vh;color-scheme:light dark\"><p>";
+const DONE_PAGE: &str = "<!doctype html><html><meta charset=utf-8><title>Nesos</title><body style=\"font:16px Segoe UI,sans-serif;display:grid;place-items:center;height:90vh;color-scheme:light dark\"><p>";
 
 /// What this crate cannot do itself (adacik-win's side).
 #[derive(Clone, Copy)]
@@ -115,7 +116,7 @@ impl Spotify {
         self.cancel();
         let stop = Arc::new(AtomicBool::new(false));
         let Ok(l) = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)) else {
-            return self.0.news(News::NotLinked("Giriş başlatılamadı"));
+            return self.0.news(News::NotLinked(say!("Giriş başlatılamadı", "Could not start the sign-in")));
         };
         let port = l.local_addr().map_or(0, |a| a.port());
         *lock(&self.0.login) = Some((stop.clone(), port));
@@ -295,9 +296,9 @@ impl Inner {
     }
 
     fn sign_in(&self, id: &str, l: &TcpListener, port: u16, stop: &AtomicBool) -> Result<Link, &'static str> {
-        const FAILED: &str = "Giriş tamamlanamadı";
-        let (verifier, state) = (cng::random_text().ok_or(FAILED)?, cng::random_text().ok_or(FAILED)?);
-        let challenge = cng::b64url(&cng::sha256(verifier.as_bytes()).ok_or(FAILED)?);
+        let failed = say!("Giriş tamamlanamadı", "The sign-in did not finish");
+        let (verifier, state) = (cng::random_text().ok_or(failed)?, cng::random_text().ok_or(failed)?);
+        let challenge = cng::b64url(&cng::sha256(verifier.as_bytes()).ok_or(failed)?);
         let back = encode_component(&format!("http://127.0.0.1:{port}{}", spotify::CALLBACK_PATH));
         let page = format!(
             "{}/authorize?client_id={id}&response_type=code&redirect_uri={back}&state={state}\
@@ -311,18 +312,18 @@ impl Inner {
             (self.tools.open)(&page);
         }
         let code = loop {
-            let Ok((mut s, _)) = l.accept() else { return Err(FAILED) };
+            let Ok((mut s, _)) = l.accept() else { return Err(failed) };
             if stop.load(Ordering::Acquire) {
                 return Err("");
             }
             match spotify::callback(&request_line(&mut s), &state) {
                 Callback::Code(c) => {
-                    answer(&mut s, "Nesos Spotify’a bağlandı. Bu sekmeyi kapatabilirsin.");
+                    answer(&mut s, say!("Nesos Spotify’a bağlandı. Bu sekmeyi kapatabilirsin.", "Nesos is connected to Spotify. You can close this tab."));
                     break c;
                 }
                 Callback::Refused => {
-                    answer(&mut s, "Spotify’a bağlanılmadı. Bu sekmeyi kapatabilirsin.");
-                    return Err("Spotify’da izin verilmedi");
+                    answer(&mut s, say!("Spotify’a bağlanılmadı. Bu sekmeyi kapatabilirsin.", "Not connected to Spotify. You can close this tab."));
+                    return Err(say!("Spotify’da izin verilmedi", "Permission was not given at Spotify"));
                 }
                 Callback::Other => {
                     let _ = s.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
@@ -333,8 +334,8 @@ impl Inner {
             "grant_type=authorization_code&code={code}&redirect_uri={back}&client_id={id}&code_verifier={verifier}"
         );
         let (access, secs, refresh) =
-            client().and_then(|c| self.grant(&c, &form)).map_err(|f| if f == Fault::Offline { f.text() } else { FAILED })?;
-        let sealed = refresh.and_then(|r| cng::seal(r.as_bytes())).ok_or(FAILED)?;
+            client().and_then(|c| self.grant(&c, &form)).map_err(|f| if f == Fault::Offline { f.text() } else { failed })?;
+        let sealed = refresh.and_then(|r| cng::seal(r.as_bytes())).ok_or(failed)?;
         let token = base64_encode(&sealed);
         *lock(&self.session) = Session {
             client: id.to_string(),

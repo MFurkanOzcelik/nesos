@@ -9,6 +9,7 @@ use adacik_core::weather::{Cur, Day, Loc, Place, WeatherData};
 use serde_json::Value;
 
 use crate::http::{self, Error};
+use adacik_core::say;
 
 /// weather.js `getJson(url, ms = 8000)`.
 const TIMEOUT: Duration = Duration::from_secs(8);
@@ -46,7 +47,7 @@ fn parse_ipwho(j: &Value) -> Option<Loc> {
     }
     let lat = j.get("latitude").and_then(Value::as_f64)?;
     let lon = j.get("longitude").and_then(Value::as_f64)?;
-    let name = text(j.get("city")).or_else(|| text(j.get("region"))).unwrap_or_else(|| "Konum".into());
+    let name = text(j.get("city")).or_else(|| text(j.get("region"))).unwrap_or_else(|| say!("Konum", "My location").into());
     Some(Loc { name, lat, lon, auto: true })
 }
 
@@ -54,7 +55,7 @@ fn parse_ipwho(j: &Value) -> Option<Loc> {
 fn parse_geojs(j: &Value) -> Option<Loc> {
     let lat = number(j.get("latitude")).filter(|v| v.is_finite())?;
     let lon = number(j.get("longitude")).filter(|v| v.is_finite())?;
-    let name = text(j.get("city")).or_else(|| text(j.get("region"))).unwrap_or_else(|| "Konum".into());
+    let name = text(j.get("city")).or_else(|| text(j.get("region"))).unwrap_or_else(|| say!("Konum", "My location").into());
     Some(Loc { name, lat, lon, auto: true })
 }
 

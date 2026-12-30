@@ -1,12 +1,15 @@
 //! Reads the day and the time out of a calendar entry typed as plain Turkish: "yarın 15:00 dişçi",
 //! "cuma akşam 8'de maç", "dişçi 15 ocak 9:30".
 //!
+//! Typed in English the same words are read, said again by [`crate::english`].
+//!
 //! Only words at the two ends of the text count, so a title that merely mentions a day keeps it
 //! ("rapor cuma gelecekse sor"). Whatever is not understood stays in the title: the entry then
 //! lands on the selected day, as it did before.
 
 use crate::calendar::{civil_from_days, days_from_civil};
 use crate::clips::lower_tr;
+use crate::{english, lang, sayf};
 
 pub const ALL_DAY: &str = "Tüm gün";
 const WEEKDAYS: [&str; 7] = ["pazartesi", "sali", "carsamba", "persembe", "cuma", "cumartesi", "pazar"];
@@ -37,7 +40,7 @@ pub fn parse(v: &str, today: i64, sel: i64, now: i64) -> Option<Entry> {
         day: r.day.unwrap_or(sel),
         t: time_text(r.time),
         text: match r.until {
-            Some((h, m)) => format!("{} (bitiş {h:02}:{m:02})", r.text),
+            Some((h, m)) => sayf!("{} (bitiş {h:02}:{m:02})", "{} (until {h:02}:{m:02})", r.text),
             None => r.text,
         },
     })
@@ -55,12 +58,12 @@ pub fn mention(v: &str, today: i64, now: i64) -> Option<Entry> {
     const WORDS: usize = 40;
     /// Characters of a sentence that fit an entry.
     const NAME: usize = 80;
-    let mut words: Vec<&str> = v.split_whitespace().take(WORDS + 1).collect();
+    let words: Vec<&str> = v.split_whitespace().take(WORDS + 1).collect();
     if words.len() > WORDS {
         return None;
     }
+    let (mut words, mut keys) = said(&words);
     // "Salı, 5 Ocak" / "5 Ocak Salı günü": the date says it all.
-    let mut keys: Vec<String> = words.iter().map(|w| fold(w)).collect();
     let mut i = 0;
     while i < keys.len() {
         let n = 1 + keys.get(i + 1).is_some_and(|w| w == "gunu") as usize;
@@ -74,7 +77,7 @@ pub fn mention(v: &str, today: i64, now: i64) -> Option<Entry> {
         }
     }
     let full = (0..keys.len()).find_map(|i| full_date(&keys[i..], today).map(|(n, d)| (i + n, d)));
-    let r = read(&words, today, now);
+    let r = read_said(&words, &keys, today, now);
     let entry = |day, time, text| (day >= today).then(|| Entry { day, t: time_text(time), text });
     match (r.day, full) {
         // Both at the ends: what is left is the name.
@@ -85,7 +88,7 @@ pub fn mention(v: &str, today: i64, now: i64) -> Option<Entry> {
             let t = clock(&keys[after..], false, true)
                 .or_else(|| (0..keys.len()).find_map(|i| clock(&keys[i..], false, false)))?
                 .1;
-            let mut name = words.join(" ");
+            let mut name = english::join(&words);
             if name.chars().count() > NAME {
                 name = name.chars().take(NAME - 1).collect::<String>().trim_end().to_string() + "…";
             }
@@ -113,8 +116,20 @@ struct Read {
     text: String,
 }
 
+/// The words, and each of them the way it is compared below.
+fn said(words: &[&str]) -> (Vec<String>, Vec<String>) {
+    if lang::english() {
+        return english::read(words, fold);
+    }
+    (words.iter().map(|w| w.to_string()).collect(), words.iter().map(|w| fold(w)).collect())
+}
+
 fn read(words: &[&str], today: i64, now: i64) -> Read {
-    let keys: Vec<String> = words.iter().map(|w| fold(w)).collect();
+    let (words, keys) = said(words);
+    read_said(&words, &keys, today, now)
+}
+
+fn read_said(words: &[String], keys: &[String], today: i64, now: i64) -> Read {
     let (mut lo, mut hi) = (0, keys.len());
     let (mut day, mut time, mut until) = (None, None, None);
     let later = |min: i64| (today + (now + min) / 1440, ((now + min) % 1440 / 60, (now + min) % 60));
@@ -194,13 +209,13 @@ fn read(words: &[&str], today: i64, now: i64) -> Read {
     }
     // "yarın 15:00 - dişçi"
     let dash = |w: &str| w.chars().all(|c| matches!(c, '-' | '–' | '—' | ':' | ','));
-    while lo < hi && dash(words[lo]) {
+    while lo < hi && dash(&words[lo]) {
         lo += 1;
     }
-    while lo < hi && dash(words[hi - 1]) {
+    while lo < hi && dash(&words[hi - 1]) {
         hi -= 1;
     }
-    Read { day, time, until, text: words[lo..hi].join(" ") }
+    Read { day, time, until, text: english::join(&words[lo..hi]) }
 }
 
 /// Lower case without Turkish letters (they are often typed without) and without the comma or the
@@ -363,7 +378,7 @@ fn locative(s: &str) -> bool {
 fn clock(w: &[String], front: bool, after_day: bool) -> Option<(usize, (i64, i64))> {
     let at = |i: usize| w.get(i).map_or("", String::as_str);
     let part = match at(0) {
-        "sabah" | "ogle" | "oglen" | "aksam" | "aksamustu" | "gece" => 1,
+        "sabah" | "ogle" | "oglen" | "aksam" | "aksamustu" | "gece" | "ikindi" => 1,
         "ogleden" if at(1) == "sonra" => 2,
         _ => 0,
     };
@@ -397,7 +412,7 @@ fn clock(w: &[String], front: bool, after_day: bool) -> Option<(usize, (i64, i64
         // "saat 3" is hardly ever at night; "03:00" says what it says.
         _ if part == 0 => h + if !exact && (1..=6).contains(&h) { 12 } else { 0 },
         ("sabah", 1..=11) | ("gece", 1..=5) | ("ogle" | "oglen", 11 | 12) => h,
-        ("ogle" | "oglen", 1..=3) | ("ogleden", 1..=6) | ("aksam" | "aksamustu", 4..=11) | ("gece", 8..=11) => h + 12,
+        ("ogle" | "oglen", 1..=3) | ("ogleden" | "ikindi", 1..=6) | ("aksam" | "aksamustu", 4..=11) | ("gece", 8..=11) => h + 12,
         // Midnight belongs to two days, "sabah 12" to none.
         _ => return None,
     };
@@ -415,6 +430,36 @@ mod tests {
 
     /// 22:15
     const NOW: i64 = 22 * 60 + 15;
+
+    #[test]
+    fn typed_in_english() {
+        let read = |s: &str| {
+            let e = lang::in_english(|| parse(s, today(), today() + 9, NOW)).unwrap();
+            let (_, m, d) = civil_from_days(e.day);
+            format!("{d}.{m} | {} | {}", e.t, e.text)
+        };
+        for (s, want) in [
+            ("tomorrow 3 pm dentist", "28.12 | 15:00 | dentist"),
+            ("Dentist appointment tomorrow at 3pm", "28.12 | 15:00 | Dentist appointment"),
+            ("friday match at 8 in the evening", "1.1 | 20:00 | match"),
+            ("lunch with Ann next week on tuesday, 12:30", "29.12 | 12:30 | lunch with Ann"),
+            ("Jan 15 invoice", "15.1 | Tüm gün | invoice"),
+            ("tomorrow 9-10:30 am standup", "28.12 | 09:00 | standup (until 10:30)"),
+            ("in 20 minutes oven", "27.12 | 22:35 | oven"),
+            ("tomorrow morning run", "28.12 | Tüm gün | morning run"),
+            // a day in the middle is part of the name, as it was typed
+            ("ask if the report comes at noon friday or later", "5.1 | Tüm gün | ask if the report comes at noon friday or later"),
+            ("yarın 15:00 dişçi", "28.12 | 15:00 | dişçi"),
+        ] {
+            assert_eq!(read(s), want, "{s}");
+        }
+        let copied = |s: &str| lang::in_english(|| mention(s, today(), NOW)).map(|e| (civil_from_days(e.day), e.t, e.text));
+        assert_eq!(
+            copied("Your appointment is on Monday, January 11 at 2:30 PM."),
+            Some(((2027, 1, 11), "14:30".into(), "Your appointment is January 11 at 2:30 PM.".into()))
+        );
+        assert_eq!(copied("See you tomorrow at the usual place then"), None);
+    }
 
     #[test]
     fn copied_text_that_names_a_day() {

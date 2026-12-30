@@ -3,6 +3,7 @@
 //! Explorer copies, Bluetooth headphones. The pure parts; the watchers are in `adacik-win`.
 
 use std::collections::HashMap;
+use crate::{lang, say, sayf};
 
 /// A transfer in progress (helper.cs `Progress()` items).
 #[derive(Debug, Clone, PartialEq)]
@@ -53,11 +54,11 @@ pub fn fmt_size(b: f64) -> String {
         let k = 10f64.powi(places);
         let r = (v * k).round() / k;
         if r < 1024.0 {
-            return format!("{r:.*} {unit}", places as usize).replace('.', ",");
+            return format!("{r:.*} {unit}", places as usize).replace('.', lang::point().encode_utf8(&mut [0; 4]));
         }
         v /= 1024.0;
     }
-    format!("{v:.2} TB").replace('.', ",")
+    format!("{v:.2} TB").replace('.', lang::point().encode_utf8(&mut [0; 4]))
 }
 
 /// How `paintAct` draws the first running transfer.
@@ -78,18 +79,18 @@ pub fn progress_view(prog: &[Transfer]) -> Option<ProgressView> {
     Some(match first {
         Transfer::Copy { pct } => ProgressView {
             copy: true,
-            title: "Dosyalar kopyalanıyor".into(),
-            meta: format!("%{pct}{more}"),
+            title: say!("Dosyalar kopyalanıyor", "Copying files").into(),
+            meta: format!("{}{more}", lang::percent(pct)),
             pct: Some(*pct),
         },
         Transfer::Download { name, bytes, rate } => {
             let mut sub = fmt_size(*bytes as f64);
             if *rate > 1024.0 {
-                sub.push_str(&format!(" · {}/sn", fmt_size(*rate)));
+                sub.push_str(&sayf!(" · {}/sn", " · {}/s", fmt_size(*rate)));
             }
             ProgressView {
                 copy: false,
-                title: if name.is_empty() { "İndiriliyor".into() } else { name.clone() },
+                title: if name.is_empty() { say!("İndiriliyor", "Downloading").into() } else { name.clone() },
                 meta: format!("{sub}{more}"),
                 pct: None,
             }
@@ -100,9 +101,9 @@ pub fn progress_view(prog: &[Transfer]) -> Option<ProgressView> {
 /// `onActDone`: the banner for a finished transfer (title, second line).
 pub fn done_banner(d: &TransferDone) -> (String, String) {
     match d {
-        TransferDone::Copy => ("Kopyalama tamamlandı".into(), String::new()),
+        TransferDone::Copy => (say!("Kopyalama tamamlandı", "Copy finished").into(), String::new()),
         TransferDone::Download { name, size, .. } => {
-            (name.clone(), format!("İndirildi · {} · göstermek için tıkla", fmt_size(*size as f64)))
+            (name.clone(), sayf!("İndirildi · {} · göstermek için tıkla", "Downloaded · {} · click to show it", fmt_size(*size as f64)))
         }
     }
 }
@@ -126,10 +127,10 @@ pub fn new_users(old_cam: &[String], old_mic: &[String], cam: &[String], mic: &[
 pub fn priv_tip(cam: &[String], mic: &[String]) -> String {
     let mut parts = Vec::new();
     if !cam.is_empty() {
-        parts.push(format!("Kamera: {}", cam.join(", ")));
+        parts.push(sayf!("Kamera: {}", "Camera: {}", cam.join(", ")));
     }
     if !mic.is_empty() {
-        parts.push(format!("Mikrofon: {}", mic.join(", ")));
+        parts.push(sayf!("Mikrofon: {}", "Microphone: {}", mic.join(", ")));
     }
     parts.join(" · ")
 }

@@ -247,15 +247,15 @@ pub fn page_list(list: &[Clip], q: &str) -> Vec<usize> {
 pub fn ago(at: i64, now: i64) -> String {
     let s = (now - at) as f64 / 1000.0;
     if s < 8.0 {
-        "şimdi".into()
+        crate::say!("şimdi", "now").into()
     } else if s < 60.0 {
-        format!("{} sn", s.floor())
+        crate::sayf!("{} sn", "{} s", s.floor())
     } else if s < 3600.0 {
-        format!("{} dk", (s / 60.0).floor())
+        crate::sayf!("{} dk", "{} min", (s / 60.0).floor())
     } else if s < 86400.0 {
-        format!("{} sa", (s / 3600.0).floor())
+        crate::sayf!("{} sa", "{} h", (s / 3600.0).floor())
     } else {
-        format!("{} g", (s / 86400.0).floor())
+        crate::sayf!("{} g", "{} d", (s / 86400.0).floor())
     }
 }
 

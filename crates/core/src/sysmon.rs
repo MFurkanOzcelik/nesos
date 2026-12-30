@@ -3,6 +3,7 @@
 //! drive it in the UI, and only while the page or the tile can be seen.
 
 use std::collections::HashMap;
+use crate::sayf;
 
 /// app.js `vMon`: the page samples every second, the process list every 3 s; the home grid's
 /// gauge every 1.5 s (`every(pollGauges, 1500)`).
@@ -81,7 +82,7 @@ pub fn net_rate(prev: Option<NetBytes>, now: NetBytes) -> (f64, f64) {
 
 /// `dec(v, n)`: fixed decimals with a decimal comma.
 pub fn dec(v: f64, n: usize) -> String {
-    format!("{v:.n$}").replace('.', ",")
+    format!("{v:.n$}").replace('.', crate::lang::point().encode_utf8(&mut [0; 4]))
 }
 
 /// JS `Math.round` for the non-negative values used here.
@@ -119,30 +120,28 @@ pub fn fmt_uptime(s: u64) -> String {
     let (d, h, m) = (s / 86_400, s % 86_400 / 3600, s % 3600 / 60);
     let mut out = String::new();
     if d > 0 {
-        out.push_str(&format!("{d} g "));
+        out.push_str(&sayf!("{d} g ", "{d} d "));
     }
     if h > 0 {
-        out.push_str(&format!("{h} sa "));
+        out.push_str(&sayf!("{h} sa ", "{h} h "));
     }
-    out.push_str(&format!("{m} dk"));
+    out.push_str(&sayf!("{m} dk", "{m} min"));
     out
 }
 
 /// The cards' lines (`vMon` poll).
 pub fn cpu_sub(s: &Stats) -> String {
-    format!("{} iş parçacığı · {} açık", s.threads, fmt_uptime(s.uptime_s))
+    sayf!("{} iş parçacığı · {} açık", "{} threads · up {}", s.threads, fmt_uptime(s.uptime_s))
 }
 
 pub fn mem_sub(s: &Stats) -> String {
-    format!(
-        "{} GB'ın {} GB'ı kullanımda",
-        round(s.mem_total as f64 / 1_073_741_824.0),
-        dec(s.mem_used as f64 / 1_073_741_824.0, 1)
-    )
+    let (all, used) = (round(s.mem_total as f64 / 1_073_741_824.0), dec(s.mem_used as f64 / 1_073_741_824.0, 1));
+    sayf!("{all} GB'ın {used} GB'ı kullanımda", "{used} of {all} GB in use")
 }
 
 pub fn disk_sub(s: &Stats) -> String {
-    format!("{} GB'ın {} GB'ı boş", round(s.disk_total as f64 / 1e9), round(s.disk_free as f64 / 1e9))
+    let (all, free) = (round(s.disk_total as f64 / 1e9), round(s.disk_free as f64 / 1e9));
+    sayf!("{all} GB'ın {free} GB'ı boş", "{free} of {all} GB free")
 }
 
 /// `.bar2 i.full`: the system drive is more than 90 % full.
@@ -310,7 +309,7 @@ pub fn top_rows(groups: &[Group], by_mem: bool) -> Vec<TopRow> {
             }
             TopRow {
                 name,
-                cpu: if g.cpu_known { format!("%{}", dec(g.cpu, 1)) } else { "—".into() },
+                cpu: if g.cpu_known { crate::lang::percent(dec(g.cpu, 1)) } else { "—".into() },
                 mem: fmt_bytes(g.mem),
                 bar: ((key(g) / mx).max(0.0) * 0.9) as f32,
             }

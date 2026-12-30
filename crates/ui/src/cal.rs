@@ -25,7 +25,8 @@ use adacik_core::when;
 use adacik_tools::ics;
 use slint::{Color, ComponentHandle, ModelRc, SharedString, VecModel};
 
-use crate::{Cal, CalCell, CalFeed, CalRow, Ctx, Island, now_ms, parse_hex, rgb, upper_tr, with_ctx};
+use crate::{Cal, CalCell, CalFeed, CalRow, Ctx, Island, now_ms, parse_hex, rgb, with_ctx};
+use adacik_core::{lang, say, sayf};
 
 const DAY_MS: i64 = 86_400_000;
 /// main.js `setTimeout(syncCalendars, 6000)` / `setInterval(syncCalendars, 15 * 60 * 1000)`.
@@ -37,12 +38,6 @@ const WIN_PAST_DAYS: i64 = 31;
 const WIN_DAYS: i64 = 151;
 /// Month change: the new dates come in from this far to the side (app.js `D = 28`).
 const SLIDE_PX: f32 = 28.0;
-
-const MONTHS: [&str; 12] =
-    ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
-pub(crate) const MONTHS_SHORT: [&str; 12] = ["Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara"];
-const WEEKDAYS: [&str; 7] = ["Pazar", "Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi"];
-const WEEKDAYS_SHORT: [&str; 7] = ["Paz", "Pzt", "Sal", "Çar", "Per", "Cum", "Cmt"];
 
 /// Local UTC offset (minutes, east positive) in effect at `ms`.
 pub(crate) fn off_min(ms: i64) -> i64 {
@@ -88,7 +83,7 @@ pub(crate) fn iso_week(d: i64) -> i64 {
 /// tr-TR `{ weekday: 'short', day: 'numeric', month: 'short' }`, e.g. "6 Ara Cmt".
 fn short_date(d: i64) -> String {
     let (_, m, day) = civil_from_days(d);
-    format!("{day} {} {}", MONTHS_SHORT[(m - 1) as usize], WEEKDAYS_SHORT[weekday(d)])
+    format!("{day} {} {}", lang::month_short(m as usize), lang::weekday_short(weekday(d)))
 }
 
 /// Bytes of the base-36 form of `n` (app.js `Date.now().toString(36)`).
@@ -227,9 +222,9 @@ impl Ctx {
         self.save(Patch::Set { key: "calCache".into(), value: v });
         if let Some(id) = added {
             let msg = match self.cal.borrow().cache.status_of(&id) {
-                Some(s) if s.ok => format!("{} etkinlik eklendi", s.count),
-                Some(s) => format!("Takvim alınamadı: {}", s.error),
-                None => "Takvim alınamadı: bilinmeyen hata".into(),
+                Some(s) if s.ok => sayf!("{} etkinlik eklendi", "{} events added", s.count),
+                Some(s) => sayf!("Takvim alınamadı: {}", "The calendar could not be read: {}", s.error),
+                None => say!("Takvim alınamadı: bilinmeyen hata", "The calendar could not be read: unknown error").into(),
             };
             self.toast(&msg);
         }
@@ -287,9 +282,9 @@ impl Ctx {
         let c = self.cal.borrow();
         g.set_syncing(c.syncing);
         g.set_sync_text(if c.syncing {
-            "Eşitleniyor…".into()
+            say!("Eşitleniyor…", "Syncing…").into()
         } else if c.cache.last > 0 {
-            format!("{} eşitlendi", hm(c.cache.last)).into()
+            sayf!("{} eşitlendi", "Synced at {}", hm(c.cache.last)).into()
         } else {
             SharedString::new()
         });
@@ -344,24 +339,24 @@ impl Ctx {
                 });
             }
         }
-        g.set_month(MONTHS[(m - 1) as usize].into());
+        g.set_month(lang::month(m as usize).into());
         g.set_year(y.to_string().into());
         g.set_weeks(ModelRc::new(VecModel::from(weeks)));
         g.set_cells(ModelRc::new(VecModel::from(cells)));
         // .side
         let (_, sm, sd) = civil_from_days(c.sel);
-        g.set_wd(upper_tr(WEEKDAYS[weekday(c.sel)]).into());
-        g.set_big(format!("{sd} {}", MONTHS[(sm - 1) as usize]).into());
-        g.set_sub(format!("{}{}. hafta", if c.sel == today { "Bugün · " } else { "" }, iso_week(c.sel)).into());
+        g.set_wd(lang::upper(lang::weekday(weekday(c.sel))).into());
+        g.set_big(format!("{sd} {}", lang::month(sm as usize)).into());
+        g.set_sub(sayf!("{}{}. hafta", "{}Week {}", if c.sel == today { say!("Bugün · ", "Today · ") } else { "" }, iso_week(c.sel)).into());
         let sk = day_key(c.sel);
         let day0 = midnight(c.sel);
         let mut evs: Vec<(String, CalRow)> = Vec::new();
         for e in c.local.get(&sk).into_iter().flatten() {
-            let sort = if e.t == "Tüm gün" { String::new() } else { e.t.clone() };
+            let sort = if e.t == when::ALL_DAY { String::new() } else { e.t.clone() };
             evs.push((
                 sort,
                 CalRow {
-                    time: e.t.as_str().into(),
+                    time: if e.t == when::ALL_DAY { say!("Tüm gün", "All day") } else { &e.t }.into(),
                     title: e.text.as_str().into(),
                     loc: SharedString::new(),
                     color: accent,
@@ -377,7 +372,7 @@ impl Ctx {
             evs.push((
                 if e.all_day { String::new() } else { hm(e.start) },
                 CalRow {
-                    time: if e.all_day { "Tüm gün".into() } else { format!("{}–{}", hm(e.start), hm(e.end)).into() },
+                    time: if e.all_day { say!("Tüm gün", "All day").into() } else { format!("{}–{}", hm(e.start), hm(e.end)).into() },
                     title: e.title.as_str().into(),
                     loc: e.loc.as_str().into(),
                     color: color.unwrap_or(accent),
@@ -516,7 +511,7 @@ impl Ctx {
         let now = adacik_win::local_stamp(now_ms());
         let minutes = now.hour as i64 * 60 + now.minute as i64;
         let Some(e) = when::parse(v, local_day(now_ms()), sel, minutes) else {
-            self.toast("Etkinliğin adını da yaz: yarın 15:00 dişçi");
+            self.toast(say!("Etkinliğin adını da yaz: yarın 15:00 dişçi", "Name the event too: tomorrow 3 pm dentist"));
             return false;
         };
         let day = e.day;
@@ -548,7 +543,7 @@ impl Ctx {
             (c.sel, c.month) = (day, (y, m));
         }
         ui.global::<Cal>().set_draft(if t.contains(':') { format!("{t} ").into() } else { Default::default() });
-        ui.set_view_title("Takvim".into());
+        ui.set_view_title(say!("Takvim", "Calendar").into());
         ui.set_view("calendar".into());
     }
 
@@ -580,7 +575,7 @@ impl Ctx {
         let g = ui.global::<Cal>();
         let c = self.cal.borrow();
         let stat = |id: &str| match c.cache.status_of(id) {
-            None => ("Henüz eşitlenmedi".to_string(), 0),
+            None => (say!("Henüz eşitlenmedi", "Not synced yet").to_string(), 0),
             Some(s) if s.ok => (format!("{} etkinlik", s.count), 1),
             Some(s) => (s.error.clone(), 2),
         };
@@ -640,14 +635,14 @@ impl Ctx {
             return false;
         }
         if !ics::is_feed_url(url) {
-            self.toast("Bağlantı https:// veya webcal:// ile başlamalı");
+            self.toast(say!("Bağlantı https:// veya webcal:// ile başlamalı", "The link must start with https:// or webcal://"));
             return false;
         }
         {
             let mut c = self.cal.borrow_mut();
             if c.cfg.feeds.iter().any(|f| f.url == url) {
                 drop(c);
-                self.toast("Bu takvim zaten bağlı");
+                self.toast(say!("Bu takvim zaten bağlı", "This calendar is already connected"));
                 return false;
             }
             let id = format!("f{}", base36(now_ms().max(0) as u64));
@@ -655,14 +650,14 @@ impl Ctx {
             let name = name.trim();
             c.cfg.feeds.push(Feed {
                 id: id.clone(),
-                name: if name.is_empty() { format!("Takvim {}", n + 1) } else { name.to_string() },
+                name: if name.is_empty() { sayf!("Takvim {}", "Calendar {}", n + 1) } else { name.to_string() },
                 url: url.to_string(),
                 color: FEED_COLORS[n % FEED_COLORS.len()].to_string(),
             });
             c.added = Some(id);
         }
         self.cal_save_cfg();
-        self.toast("Eşitleniyor…");
+        self.toast(say!("Eşitleniyor…", "Syncing…"));
         self.cal_repaint();
         if let Some(ui) = self.ui.upgrade() {
             self.apply_view_size(&ui);
@@ -700,7 +695,7 @@ impl Ctx {
                 let loc = if it.loc.is_empty() { String::new() } else { format!(" · {}", it.loc) };
                 let body = format!("{} · {mins} dk sonra{loc}", hm(it.start));
                 self.notify(
-                    Toast { app: format!("Takvim · {}", it.src), aid: String::new(), title: it.title, body },
+                    Toast { app: sayf!("Takvim · {}", "Calendar · {}", it.src), aid: String::new(), title: it.title, body },
                     None,
                     "calendar",
                 );
@@ -736,7 +731,7 @@ fn sync_job(windows: bool, feeds: &[(String, String)]) -> CalCache {
                 .into_iter()
                 .map(|a| ics::windows_event(a.start, &a.title, a.min, a.all_day, &a.loc, Some(&a.cal)))
                 .collect()),
-            None => Err("Windows Takvimi okunamadı".to_string()),
+            None => Err(say!("Windows Takvimi okunamadı", "Windows Calendar could not be read").to_string()),
         }
     });
     let texts: Vec<Result<String, String>> = std::thread::scope(|s| {
@@ -752,8 +747,8 @@ fn sync_job(windows: bool, feeds: &[(String, String)]) -> CalCache {
         handles
             .into_iter()
             .map(|h| match h {
-                Ok(h) => h.join().unwrap_or_else(|_| Err("Alınamadı".into())),
-                Err(_) => Err("Alınamadı".into()),
+                Ok(h) => h.join().unwrap_or_else(|_| Err(say!("Alınamadı", "Could not be read").into())),
+                Err(_) => Err(say!("Alınamadı", "Could not be read").into()),
             })
             .collect()
     });
@@ -770,7 +765,7 @@ fn sync_job(windows: bool, feeds: &[(String, String)]) -> CalCache {
 fn fetch_feed(url: &str) -> Result<String, String> {
     let url = ics::normalize_feed_url(url);
     if ics::is_local_path(&url) {
-        return std::fs::read_to_string(&url).map_err(|_| "Alınamadı".to_string());
+        return std::fs::read_to_string(&url).map_err(|_| say!("Alınamadı", "Could not be read").to_string());
     }
     let text = adacik_net::ics::fetch(&url)?;
     ics::check_ics_body(&text)?;
@@ -792,7 +787,7 @@ pub(crate) fn wire(ctx: &Rc<Ctx>, ui: &Island) {
     g.on_sync(move || {
         // vCalSrc's "Şimdi eşitle" says so; the bar's refresh button shows it in the bar
         if c.ui.upgrade().is_some_and(|ui| ui.get_view() == "calsrc") {
-            c.toast("Eşitleniyor…");
+            c.toast(say!("Eşitleniyor…", "Syncing…"));
         }
         c.cal_sync();
     });

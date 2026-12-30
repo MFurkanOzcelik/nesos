@@ -35,6 +35,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::picker::{blend, dib, font, in_round_rect};
+use adacik_core::say;
 
 /// What the overlay is for: only the hint differs (capture.js).
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -72,7 +73,7 @@ pub fn shoot(done: impl FnOnce(ShotOut) + Send + 'static) -> bool {
         // SAFETY: `select` only touches windows and GDI objects it creates on this thread.
         let out = match unsafe { select(Mode::Shot) } {
             Picked::Cancelled => ShotOut::Cancelled,
-            Picked::Failed => ShotOut::Failed("Ekran yakalanamadı".into()),
+            Picked::Failed => ShotOut::Failed(say!("Ekran yakalanamadı", "The screen could not be captured").into()),
             Picked::Region { px, hwnd } => {
                 let r = save_shot(&px, hwnd);
                 // SAFETY: our own (hidden) overlay window, destroyed on its own thread.
@@ -91,7 +92,7 @@ pub fn read_text(done: impl FnOnce(TextOut) + Send + 'static) -> bool {
         // SAFETY: as in `shoot`.
         let out = match unsafe { select(Mode::Ocr) } {
             Picked::Cancelled => TextOut::Cancelled,
-            Picked::Failed => TextOut::Failed("Ekran yakalanamadı".into()),
+            Picked::Failed => TextOut::Failed(say!("Ekran yakalanamadı", "The screen could not be captured").into()),
             Picked::Region { px, hwnd } => {
                 // SAFETY: our own (hidden) overlay window.
                 unsafe { DestroyWindow(hwnd) };
@@ -116,14 +117,14 @@ fn spawn(f: impl FnOnce() + Send + 'static) -> bool {
 fn save_shot(px: &Pixels, owner: HWND) -> ShotOut {
     crate::ocr::winrt();
     let Some(png) = crate::img::encode_png(&px.rgba, px.w, px.h) else {
-        return ShotOut::Failed("PNG oluşturulamadı".into());
+        return ShotOut::Failed(say!("PNG oluşturulamadı", "The PNG could not be made").into());
     };
     let dib = crate::clip::rgba_to_dib(&px.rgba, px.w, px.h);
     crate::clip::put_image(owner, &png, &dib);
     drop(dib);
     match crate::files::save_file_named(&adacik_core::shot::region_name(&crate::files::utc_stamp()), &png) {
         Some(p) => ShotOut::Saved { path: p.to_string_lossy().into_owned() },
-        None => ShotOut::Failed("Dosya yazılamadı".into()),
+        None => ShotOut::Failed(say!("Dosya yazılamadı", "The file could not be written").into()),
     }
 }
 
@@ -232,7 +233,7 @@ unsafe fn select(mode: Mode) -> Picked {
         }
 
         let class = class_name();
-        let title = wide(if mode == Mode::Ocr { "Metin yakala\0" } else { "Ekran görüntüsü\0" });
+        let title = wide(if mode == Mode::Ocr { say!("Metin yakala\0", "Capture text\0") } else { say!("Ekran görüntüsü\0", "Screenshot\0") });
         let hwnd = CreateWindowExW(
             WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
             class.as_ptr(),
@@ -321,13 +322,13 @@ impl Overlay {
     /// `#hint` at the top: drawn into the shaded copy, with what it covered kept aside so it can
     /// go away when a drag starts.
     unsafe fn draw_hint(&mut self, mode: Mode) {
-        let first = if mode == Mode::Ocr { "Metni okumak için alanı " } else { "Seçmek için " };
+        let first = if mode == Mode::Ocr { say!("Metni okumak için alanı ", "To read text, ") } else { say!("Seçmek için ", "To select, ") };
         let parts: [(&str, bool); 6] = [
             (first, false),
-            ("sürükle", true),
-            (" · Tüm ekran için ", false),
-            ("tıkla", true),
-            (" · İptal için ", false),
+            (say!("sürükle", "drag"), true),
+            (say!(" · Tüm ekran için ", " · Full screen: "), false),
+            (say!("tıkla", "click"), true),
+            (say!(" · İptal için ", " · Cancel: "), false),
             ("Esc", true),
         ];
         unsafe {

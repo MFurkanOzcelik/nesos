@@ -14,6 +14,7 @@ use adacik_core::launch::{self, Item};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::{Ctx, Island, Launch, LaunchItem, with_ctx};
+use adacik_core::say;
 
 /// Logical size the tile draws its icon at; icons are made at this times the scale factor.
 const ICON_LOGICAL: f32 = 36.0;
@@ -50,7 +51,10 @@ impl LaunchState {
     }
 
     fn items(&self) -> Vec<Item> {
-        self.list.clone().unwrap_or_else(launch::defaults)
+        let mut list = self.list.clone().unwrap_or_else(launch::defaults);
+        // (the language may have changed since they were read)
+        launch::localize(&mut list);
+        list
     }
 }
 
@@ -279,7 +283,7 @@ impl Ctx {
         let Some(t) = launch::normalize(t) else { return };
         let mut items = self.ql.borrow().items();
         if items.iter().any(|x| x.target == t) {
-            self.toast("Zaten ekli");
+            self.toast(say!("Zaten ekli", "Already there"));
             return;
         }
         items.push(Item { name: launch::name_for(&t), target: t, glyph: None, icon: None });
@@ -319,7 +323,7 @@ impl Ctx {
         ui.global::<Launch>().set_renaming(-1);
         self.launch_save(launch::defaults());
         self.launch_draw(&ui);
-        self.toast("Varsayılanlara dönüldü");
+        self.toast(say!("Varsayılanlara dönüldü", "Back to the defaults"));
     }
 
     fn launch_toggle_edit(&self) {

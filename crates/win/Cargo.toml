@@ -62,6 +62,8 @@ windows = { version = "0.101", features = [
 windows-core = { version = "0.101", default-features = false }
 windows-sys = { workspace = true, features = [
     "Win32_Foundation",
+    # The language and the region of Windows (crate::locale).
+    "Win32_Globalization",
     "Win32_Graphics_Dwm",
     "Win32_Graphics_Gdi",
     "Win32_Media_Audio",

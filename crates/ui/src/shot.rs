@@ -14,6 +14,7 @@ use slint::{Color, ComponentHandle, SharedString};
 
 use crate::smooth::Shows;
 use crate::{Act, Ctx, Island, Shot, Theme, now_ms, with_ctx};
+use adacik_core::{say, sayf};
 
 /// The "changes are not saved" banner: how long it stays, and how soon it may come back.
 const UNSAVED_MS: u64 = 6000;
@@ -253,9 +254,9 @@ impl Ctx {
                 self.banner(
                     icon::SHELF,
                     Tint::Accent,
-                    "Dosya rafına eklendi",
-                    "Rafı açmak için tıkla",
-                    ActTarget::Page("shelf", "Dosya rafı"),
+                    say!("Dosya rafına eklendi", "Added to the file shelf"),
+                    say!("Rafı açmak için tıkla", "Click to open the shelf"),
+                    ActTarget::Page("shelf", say!("Dosya rafı", "File shelf")),
                     2800,
                 );
             }
@@ -267,19 +268,19 @@ impl Ctx {
                     Err(true) => self.banner(
                         icon::PHONE,
                         Tint::Plain,
-                        "Bağlı telefon yok",
-                        "Bir telefon bağlamak için tıkla",
-                        ActTarget::Page("phone", "Telefon bağlantısı"),
+                        say!("Bağlı telefon yok", "No phone connected"),
+                        say!("Bir telefon bağlamak için tıkla", "Click to connect a phone"),
+                        ActTarget::Page("phone", say!("Telefon bağlantısı", "Phone link")),
                         3500,
                     ),
                     Err(false) => {
-                        self.banner(icon::PHONE, Tint::Rgb(0xff453a), "Gönderilemedi", "Dosya bulunamadı", ActTarget::None, 2600)
+                        self.banner(icon::PHONE, Tint::Rgb(0xff453a), say!("Gönderilemedi", "Not sent"), say!("Dosya bulunamadı", "File not found"), ActTarget::None, 2600)
                     }
                     Ok((name, online)) => {
                         let (title, sub) = if online {
-                            (format!("{name} cihazına gönderildi"), "Telefondaki Nesos sayfasından indir")
+                            (sayf!("{name} cihazına gönderildi", "Sent to {name}"), say!("Telefondaki Nesos sayfasından indir", "Download it from the Nesos page on the phone"))
                         } else {
-                            (format!("{name} için hazır"), "Telefon bağlanınca indirebilir")
+                            (sayf!("{name} için hazır", "Ready for {name}"), say!("Telefon bağlanınca indirebilir", "It can be downloaded once the phone connects"))
                         };
                         self.banner(icon::PHONE, Tint::Accent, &title, sub, ActTarget::None, 3200);
                     }
@@ -292,12 +293,12 @@ impl Ctx {
                     Some(p) => self.banner(
                         icon::CHECK,
                         Tint::Rgb(0x34c759),
-                        "Ekran görüntüsü kaydedildi",
-                        "Resimler › Ekran görüntüleri · göstermek için tıkla",
+                        say!("Ekran görüntüsü kaydedildi", "Screenshot saved"),
+                        say!("Resimler › Ekran görüntüleri · göstermek için tıkla", "Pictures › Screenshots · click to show it"),
                         ActTarget::Reveal(p),
                         3500,
                     ),
-                    None => self.banner(icon::X, Tint::Rgb(0xff453a), "Kaydedilemedi", "", ActTarget::None, 3500),
+                    None => self.banner(icon::X, Tint::Rgb(0xff453a), say!("Kaydedilemedi", "Could not save"), "", ActTarget::None, 3500),
                 }
             }
             _ => {}
@@ -308,7 +309,7 @@ impl Ctx {
         self.end_shot(true);
         let t = text.unwrap_or_default();
         if t.is_empty() {
-            self.banner(icon::SCAN, Tint::Plain, "Görüntüde metin bulunamadı", "Görüntü yine panoda", ActTarget::None, 2600);
+            self.banner(icon::SCAN, Tint::Plain, say!("Görüntüde metin bulunamadı", "No text in the picture"), say!("Görüntü yine panoda", "The picture is still on the clipboard"), ActTarget::None, 2600);
             return;
         }
         let sub = shot::ocr_banner_sub(&t);
@@ -317,9 +318,9 @@ impl Ctx {
         self.banner(
             icon::SCAN,
             Tint::Accent,
-            "Metin panoya kopyalandı",
+            say!("Metin panoya kopyalandı", "Text copied"),
             &sub,
-            ActTarget::Page("ocr", "Metin yakala"),
+            ActTarget::Page("ocr", say!("Metin yakala", "Capture text")),
             4200,
         );
     }
@@ -339,7 +340,7 @@ impl Ctx {
         match m {
             closed::Mode::Shot => true,
             closed::Mode::Remind => {
-                ui.set_view_title("Hatırlatmalar".into());
+                ui.set_view_title(say!("Hatırlatmalar", "Reminders").into());
                 ui.set_view("remind".into());
                 false
             }
@@ -470,7 +471,7 @@ impl Ctx {
             Some((w, h)) => (icon::IMAGE, shot::copy_note_image(w, h)),
             None => (icon::COPY, shot::copy_note_text(len)),
         };
-        self.banner(icon, Tint::Accent, title, &sub, ActTarget::Page("clipboard", "Pano"), shot::COPY_NOTE_MS);
+        self.banner(icon, Tint::Accent, title, &sub, ActTarget::Page("clipboard", say!("Pano", "Clipboard")), shot::COPY_NOTE_MS);
     }
 
     pub(crate) fn own_write_quiet(&self) -> bool {
@@ -510,9 +511,9 @@ impl Ctx {
             self.banner(
                 icon::BELL,
                 Tint::Plain,
-                "Rahatsız etme kapandı",
-                &format!("{n} bildirim geldi · görmek için tıkla"),
-                ActTarget::Page("notifs", "Bildirimler"),
+                say!("Rahatsız etme kapandı", "Do not disturb is off"),
+                &sayf!("{n} bildirim geldi · görmek için tıkla", "{n} notifications came in · click to see them"),
+                ActTarget::Page("notifs", say!("Bildirimler", "Notifications")),
                 4500,
             );
         }
@@ -555,7 +556,7 @@ impl Ctx {
                 with_ctx(|ctx| {
                     ctx.capture_over();
                     ctx.pin_restore();
-                    ctx.toast(if ocr { "Yakalanamadı" } else { "Ekran görüntüsü alınamadı" });
+                    ctx.toast(if ocr { say!("Yakalanamadı", "Could not capture") } else { say!("Ekran görüntüsü alınamadı", "Could not take the screenshot") });
                 });
             }
         });
@@ -586,10 +587,10 @@ impl Ctx {
         self.pin_restore();
         match r {
             adacik_win::ShotOut::Cancelled => {}
-            adacik_win::ShotOut::Failed(e) => self.toast(&format!("Ekran görüntüsü alınamadı: {e}")),
+            adacik_win::ShotOut::Failed(e) => self.toast(&sayf!("Ekran görüntüsü alınamadı: {e}", "Could not take the screenshot: {e}")),
             adacik_win::ShotOut::Saved { path } => {
                 self.shelf_add_front(&path);
-                self.toast("Ekran görüntüsü kopyalandı · Dosya rafında da var");
+                self.toast(say!("Ekran görüntüsü kopyalandı · Dosya rafında da var", "Screenshot copied · Also on the file shelf"));
             }
         }
     }
@@ -602,7 +603,7 @@ impl Ctx {
             adacik_win::TextOut::Cancelled => return self.pin_restore(),
             adacik_win::TextOut::Failed(e) => {
                 self.pin_restore();
-                return self.toast(&format!("Yakalanamadı: {e}"));
+                return self.toast(&sayf!("Yakalanamadı: {e}", "Could not capture: {e}"));
             }
             adacik_win::TextOut::Text(t) => t,
         };
@@ -612,7 +613,7 @@ impl Ctx {
         let found = !text.is_empty();
         self.sh.borrow_mut().ocr_text = text;
         if let Some(ui) = self.ui.upgrade() {
-            ui.set_view_title("Metin yakala".into());
+            ui.set_view_title(say!("Metin yakala", "Capture text").into());
             ui.set_view("ocr".into());
             if self.open.get() {
                 self.ocr_enter(&ui);
@@ -621,7 +622,7 @@ impl Ctx {
             }
         }
         self.pin_restore();
-        self.toast(if found { "Metin panoya kopyalandı" } else { "Seçilen alanda metin bulunamadı" });
+        self.toast(if found { say!("Metin panoya kopyalandı", "Text copied") } else { say!("Seçilen alanda metin bulunamadı", "No text in the selected area") });
     }
 
     // ---------- "Metin yakala" page (vOcr) ----------
@@ -650,16 +651,16 @@ impl Ctx {
             return;
         }
         self.clipboard_put(t);
-        self.toast("Kopyalandı");
+        self.toast(say!("Kopyalandı", "Copied"));
     }
 }
 
 /// `#ocount`: the length (JS characters) with a hint, or where the text comes from.
 fn ocr_count(t: &str) -> String {
     if t.is_empty() {
-        "Windows metin tanıma".into()
+        say!("Windows metin tanıma", "Windows text recognition").into()
     } else {
-        format!("{} karakter · düzenleyebilirsin", adacik_core::clips::js_len(t))
+        sayf!("{} karakter · düzenleyebilirsin", "{} characters · you can edit it", adacik_core::clips::js_len(t))
     }
 }
 

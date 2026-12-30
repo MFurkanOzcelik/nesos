@@ -12,7 +12,8 @@ use adacik_core::settings::Settings;
 use adacik_core::smooth::{Accent, SIZES, size_name};
 use slint::{ComponentHandle, SharedString};
 
-use crate::{Ctx, FALLBACK_ACCENT, Island, Prefs, parse_hex, with_ctx};
+use crate::{Ctx, FALLBACK_ACCENT, Island, Lang, Prefs, parse_hex, with_ctx};
+use adacik_core::{lang, say};
 
 /// Panel height of the page. app.js measures its content (646: two columns of 488, the 78 button
 /// row); the compact layout caps it at the page maximum: the two columns scroll, the button row
@@ -29,6 +30,12 @@ const THEMES: [&str; 3] = ["auto", "dark", "light"];
 const ACCENTS: [&str; 3] = ["windows", "wallpaper", "custom"];
 const SHAPES: [&str; 2] = ["notch", "capsule"];
 const POSITIONS: [&str; 3] = ["left", "center", "right"];
+
+/// Takes the language setting over, for every text made from now on.
+pub fn set_language(s: &Settings) {
+    lang::choose(&s.language, adacik_win::windows_turkish);
+    lang::set_money(adacik_win::region_currency());
+}
 
 /// Index of a stored value among a segment's options; -1 lights none (vSettings `seg()`).
 fn index(opts: &[&str], v: &str) -> i32 {
@@ -93,6 +100,7 @@ impl Ctx {
         g.set_smooth_shots(s.smooth_shots);
         g.set_shape(index(&SHAPES, &s.shape));
         g.set_position(index(&POSITIONS, &s.position));
+        g.set_language(index(&lang::LANGS, &s.language));
         g.set_hover_open(s.hover_open);
         g.set_always_show(s.always_show);
         g.set_privacy(s.privacy);
@@ -138,7 +146,7 @@ impl Ctx {
                     }
                 }
             });
-            self.toast("Görünüm artık Smooth’u izlemiyor");
+            self.toast(say!("Görünüm artık Smooth’u izlemiyor", "The look no longer follows Smooth"));
         }
         match key {
             "theme" => {
@@ -164,6 +172,11 @@ impl Ctx {
                 }
                 self.update_settings(|s| s.position = v.into());
             }
+            "language" => {
+                let Some(v) = pick(&lang::LANGS) else { return };
+                self.update_settings(|s| s.language = v.into());
+                self.language_changed();
+            }
             "accentMode" => {
                 let Some(v) = pick(&ACCENTS) else { return };
                 self.update_settings(|s| s.accent_mode = v.into());
@@ -178,6 +191,26 @@ impl Ctx {
         if let Some(ui) = self.ui.upgrade() {
             self.prefs_paint(&ui);
         }
+    }
+
+    /// The markup follows by itself; what Rust has written is written again. Pages are filled when
+    /// they open, so only the home tiles and what is on show now need it.
+    fn language_changed(&self) {
+        set_language(&self.settings.borrow());
+        let Some(ui) = self.ui.upgrade() else { return };
+        ui.global::<Lang>().set_en(lang::english());
+        ui.set_view_title(say!("Ayarlar", "Settings").into());
+        if ui.get_mounted() {
+            self.load_grid(&ui);
+        }
+        self.paint_today(&ui);
+        self.notes_tile(&ui);
+        self.clips_tile(&ui);
+        self.notif_tile();
+        self.paint_wx();
+        self.tm_paint();
+        self.paint_live();
+        self.update_paint(&ui);
     }
 
     /// A switch (`[data-sw]` click): flip, save, then what main.js / app.js do for that key.
@@ -225,7 +258,7 @@ impl Ctx {
         {
             self.load_grid(&ui);
         }
-        self.toast("Düzen sıfırlandı");
+        self.toast(say!("Düzen sıfırlandı", "Layout reset"));
     }
 
     /// "Özel": the Windows colour dialog, starting from the stored custom colour (`#acc.click()`).
@@ -301,7 +334,7 @@ pub(crate) fn wire(ctx: &Rc<Ctx>, ui: &Island) {
     let c = ctx.clone();
     g.on_clear_clips(move || {
         c.clips_clear();
-        c.toast("Pano geçmişi temizlendi");
+        c.toast(say!("Pano geçmişi temizlendi", "Clipboard history cleared"));
     });
     // main.js `quit`: the event loop ends, main() writes a pending save and exits.
     g.on_quit(|| {

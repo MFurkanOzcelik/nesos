@@ -15,6 +15,7 @@ use adacik_core::notes::{self, Note};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::{Ctx, Island, NoteItem, Notes, now_ms, with_ctx};
+use adacik_core::say;
 
 /// A note with text is deleted only by a second press within this long (one stray click must not
 /// lose it); the button's armed look goes 50 ms after it.
@@ -193,7 +194,7 @@ impl Ctx {
         if ask {
             self.notes.borrow_mut().armed = Some(now + ARM);
             ui.global::<Notes>().set_arm(true);
-            self.toast("Notu silmek için tekrar bas");
+            self.toast(say!("Notu silmek için tekrar bas", "Press again to delete the note"));
             self.note_arm_timer.start(slint::TimerMode::SingleShot, ARM_LOOK, || {
                 with_ctx(|ctx| {
                     if let Some(ui) = ctx.ui.upgrade() {

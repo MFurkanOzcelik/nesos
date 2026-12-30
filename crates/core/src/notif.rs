@@ -10,6 +10,7 @@
 
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
+use crate::{lang, say, sayf};
 
 /// `S.notifs.slice(0, 150)`.
 pub const HISTORY_MAX: usize = 150;
@@ -186,7 +187,7 @@ pub fn island_lines(n: &Notif) -> (String, String) {
     } else if !n.app.is_empty() {
         n.app.clone()
     } else {
-        "Bildirim".into()
+        say!("Bildirim", "Notification").into()
     };
     (title, n.body.clone())
 }
@@ -372,19 +373,13 @@ pub struct LocalStamp {
 pub fn ago(at: i64, now: i64, local: LocalStamp) -> String {
     let s = (now - at) / 1000;
     if s < 60 {
-        "şimdi".into()
+        say!("şimdi", "now").into()
     } else if s < 3600 {
-        format!("{} dk", s / 60)
+        sayf!("{} dk", "{} min", s / 60)
     } else {
         format!("{:02}:{:02}", local.hour, local.minute)
     }
 }
-
-const MONTHS: [&str; 12] = [
-    "Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim",
-    "Kasım", "Aralık",
-];
-const WEEKDAYS: [&str; 7] = ["Pazar", "Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi"];
 
 /// Days since 1970-01-01 of a civil date (Howard Hinnant's algorithm).
 pub(crate) fn day_number(y: i32, m: u8, d: u8) -> i64 {
@@ -401,14 +396,12 @@ pub(crate) fn day_number(y: i32, m: u8, d: u8) -> i64 {
 pub fn day_label(at: LocalStamp, today: LocalStamp) -> String {
     let diff = day_number(today.year, today.month, today.day) - day_number(at.year, at.month, at.day);
     match diff {
-        0 => "Bugün".into(),
-        1 => "Dün".into(),
-        _ => format!(
-            "{} {} {}",
-            at.day,
-            MONTHS.get(at.month.wrapping_sub(1) as usize).unwrap_or(&""),
-            WEEKDAYS.get(at.weekday as usize).unwrap_or(&"")
-        ),
+        0 => say!("Bugün", "Today").into(),
+        1 => say!("Dün", "Yesterday").into(),
+        _ => {
+            let (day, month, weekday) = (at.day, lang::month(at.month as usize), lang::weekday(at.weekday as usize));
+            sayf!("{day} {month} {weekday}", "{weekday} {day} {month}")
+        }
     }
 }
 

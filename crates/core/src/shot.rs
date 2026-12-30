@@ -5,6 +5,8 @@
 /// leaving without choosing resumes it from where it stopped (Electron restarted it at 3 s; the
 /// user asked for a resume), but never with less than `MIN_AFTER_HOVER_MS` left, so the card does
 /// not vanish the moment the cursor leaves it.
+use crate::{say, sayf};
+
 pub const SHOW_MS: u64 = 6000;
 pub const MIN_AFTER_HOVER_MS: u64 = 1000;
 /// The Snipping Tool's own "copied" toast right after a screenshot is not shown again (`snipEcho`).
@@ -30,7 +32,10 @@ pub fn thumb_size(w: u32, h: u32) -> (u32, u32) {
 
 /// `shotName`: "Ekran görüntüsü 2026-12-06 101112.png" (local date and time).
 pub fn tmp_name(y: u16, mo: u16, d: u16, h: u16, mi: u16, s: u16) -> String {
-    format!("Ekran görüntüsü {y:04}-{mo:02}-{d:02} {h:02}{mi:02}{s:02}.png")
+    sayf!(
+        "Ekran görüntüsü {y:04}-{mo:02}-{d:02} {h:02}{mi:02}{s:02}.png",
+        "Screenshot {y:04}-{mo:02}-{d:02} {h:02}{mi:02}{s:02}.png"
+    )
 }
 
 /// `shot:save`: `name.png` when free, else `name (1).png`, `name (2).png`, ...
@@ -54,17 +59,17 @@ pub fn ocr_banner_sub(text: &str) -> String {
     // A leading/trailing run of whitespace becomes one space in JS; trimmed here it is invisible
     // in the banner either way.
     let head: String = one.chars().take(52).collect();
-    format!("{head} · tamamı için tıkla")
+    sayf!("{head} · tamamı için tıkla", "{head} · click for all of it")
 }
 
 /// `onClipNew`: what the closed island says when something was copied (never the content: it
 /// may be a password). Image: title and "w × h"; text: title and its length in JS characters.
 pub fn copy_note_image(w: u32, h: u32) -> (&'static str, String) {
-    ("Görsel panoya kopyalandı", if w > 0 { format!("{w} × {h}") } else { String::new() })
+    (say!("Görsel panoya kopyalandı", "Picture copied"), if w > 0 { format!("{w} × {h}") } else { String::new() })
 }
 
 pub fn copy_note_text(js_len: usize) -> (&'static str, String) {
-    ("Metin panoya kopyalandı", format!("{js_len} karakter"))
+    (say!("Metin panoya kopyalandı", "Text copied"), sayf!("{js_len} karakter", "{js_len} characters"))
 }
 
 /// How long a copy note stays (`banner(..., 1800)`).
@@ -72,7 +77,7 @@ pub const COPY_NOTE_MS: u64 = 1800;
 
 /// "W × H" of the island's header line (`Panoda · kaydedildi · 1920×1080`).
 pub fn head_line(saved: bool, w: u32, h: u32) -> String {
-    format!("Panoda{} · {w}×{h}", if saved { " · kaydedildi" } else { "" })
+    sayf!("Panoda{} · {w}×{h}", "Copied{} · {w}×{h}", if saved { say!(" · kaydedildi", " · saved") } else { "" })
 }
 
 /// main.js `shot` save name: "Screenshot 2026-12-06-10-11-12.png" (UTC, toISOString).

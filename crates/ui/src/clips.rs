@@ -14,6 +14,7 @@ use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::smooth::Shows;
 use crate::{ClipChip, ClipLine, Clips, Ctx, Island, now_ms, with_ctx};
+use adacik_core::{say, sayf};
 
 /// Characters of a text handed to the page / tile: they show two lines / one line of it, and a
 /// copied log can be a megabyte.
@@ -111,7 +112,7 @@ impl Ctx {
             .take(3)
             .map(|c| match &c.content {
                 Content::Image { w, h, .. } => {
-                    ClipLine { text: format!("Görsel · {w}×{h}").into(), image: true, pinned: c.pinned }
+                    ClipLine { text: sayf!("Görsel · {w}×{h}", "Picture · {w}×{h}").into(), image: true, pinned: c.pinned }
                 }
                 Content::Text(t) => ClipLine { text: clips::one_line(prefix(t)).into(), image: false, pinned: c.pinned },
             })
@@ -242,7 +243,7 @@ impl Ctx {
                             image: true,
                             has_thumb: thumb.is_some(),
                             thumb: thumb.unwrap_or_default(),
-                            meta: format!("Görsel · {w}×{h} · {ago}").into(),
+                            meta: sayf!("Görsel · {w}×{h} · {ago}", "Picture · {w}×{h} · {ago}").into(),
                             pinned: c.pinned,
                         }
                     }
@@ -308,7 +309,7 @@ impl Ctx {
         if let Some(t) = text {
             let hwnd = self.hwnd.get();
             let ok = hwnd != 0 && adacik_win::set_clipboard_text(hwnd, &t);
-            self.toast(if ok { "Kopyalandı" } else { "Kopyalanamadı" });
+            self.toast(if ok { say!("Kopyalandı", "Copied") } else { say!("Kopyalanamadı", "Could not copy") });
             return;
         }
         let Some(hash) = hash else { return };
@@ -317,12 +318,12 @@ impl Ctx {
             Some(ctl) => ctl.copy_image(&hash, |ok| {
                 // Err only when the event loop is gone; nobody to tell then.
                 let _ = slint::invoke_from_event_loop(move || {
-                    with_ctx(|ctx| ctx.toast(if ok { "Kopyalandı" } else { "Kopyalanamadı" }));
+                    with_ctx(|ctx| ctx.toast(if ok { say!("Kopyalandı", "Copied") } else { say!("Kopyalanamadı", "Could not copy") }));
                 });
             }),
             None => {
                 drop(st);
-                self.toast("Kopyalanamadı");
+                self.toast(say!("Kopyalanamadı", "Could not copy"));
             }
         }
     }
@@ -362,7 +363,7 @@ pub(crate) fn wire(ctx: &Rc<Ctx>, ui: &Island) {
     let c = ctx.clone();
     g.on_clear(move || {
         c.clips_clear();
-        c.toast("Sabitlenmemiş öğeler temizlendi");
+        c.toast(say!("Sabitlenmemiş öğeler temizlendi", "Cleared everything not pinned"));
     });
     ctx.clips_tile(ui);
 }

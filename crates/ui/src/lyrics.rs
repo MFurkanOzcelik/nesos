@@ -13,6 +13,7 @@ use adacik_core::event::{Lyrics, MediaCommand};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::{Ctx, Island, Lyr, Media, with_ctx};
+use adacik_core::say;
 
 /// If no timeline report follows a track change, the lyrics are asked for without a duration
 /// after this long (the report normally comes right after the track info).
@@ -262,7 +263,7 @@ impl Ctx {
         }
         if on {
             if from_page {
-                self.toast("Sözler lrclib.net’te aranıyor");
+                self.toast(say!("Sözler lrclib.net’te aranıyor", "Looking for lyrics on lrclib.net"));
             }
             self.lyr_fetch();
         }

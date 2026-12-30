@@ -4,6 +4,7 @@
 //! the caller.
 
 use crate::js::{clamp, js_number, js_round, trim};
+use adacik_core::{say, sayf};
 
 /// Milliseconds the "done" state stays before it resets to the full duration (`timerFinish`'s
 /// `setTimeout(..., 6000)`). The caller schedules one shot and then calls [`Timer::clear_done`].
@@ -171,7 +172,7 @@ impl Timer {
 
     /// `timerFinish()`.
     fn finish(&mut self, now_ms: f64) -> Finish {
-        let name = if self.label.is_empty() { "Zamanlayıcı".to_string() } else { self.label.clone() };
+        let name = if self.label.is_empty() { say!("Zamanlayıcı", "Timer").to_string() } else { self.label.clone() };
         let mut f = Finish {
             chime: self.sound,
             notify: self.notify,
@@ -183,12 +184,12 @@ impl Timer {
         if self.repeat {
             self.end = now_ms + self.dur * 1000.0;
             self.left = self.dur;
-            f.toast = format!("{}: süre doldu, yeniden başladı", f.name);
+            f.toast = sayf!("{}: süre doldu, yeniden başladı", "{}: time is up, started again", f.name);
         } else {
             self.running = false;
             self.done = true;
             self.left = 0.0;
-            f.toast = format!("{}: süre doldu", f.name);
+            f.toast = sayf!("{}: süre doldu", "{}: time is up", f.name);
         }
         f
     }
@@ -227,6 +228,9 @@ pub fn fmt_t(s: f64) -> String {
 
 /// "12:58’de": a time of day with the ending it is read with ("on iki elli sekizde").
 pub fn at_time(h: u8, m: u8) -> String {
+    if adacik_core::lang::english() {
+        return format!("{h:02}:{m:02}");
+    }
     // The last number that is spoken; a full hour has no minutes.
     let n = if m == 0 { h } else { m };
     let end = match (n / 10, n % 10) {
@@ -242,9 +246,10 @@ pub fn at_time(h: u8, m: u8) -> String {
 pub fn fmt_sw(ms: f64) -> String {
     let t = (ms / 10.0).floor();
     format!(
-        "{}:{},{}",
+        "{}:{}{}{}",
         pad2((t / 6000.0).floor()),
         pad2((t / 100.0).floor() % 60.0),
+        adacik_core::lang::point(),
         pad2(t % 100.0)
     )
 }
@@ -313,9 +318,9 @@ fn with_units(input: &str) -> Option<f64> {
             n += 0.5;
         }
         let unit = match it.next()? {
-            "saat" | "sa" | "h" => 3600.0,
-            "dakika" | "dk" | "dak" | "m" | "min" => 60.0,
-            "saniye" | "sn" | "s" => 1.0,
+            "saat" | "sa" | "h" | "hour" | "hours" | "hr" | "hrs" => 3600.0,
+            "dakika" | "dk" | "dak" | "m" | "min" | "mins" | "minute" | "minutes" => 60.0,
+            "saniye" | "sn" | "s" | "sec" | "secs" | "second" | "seconds" => 1.0,
             _ => return None,
         };
         if seen.contains(&(unit as u32)) {

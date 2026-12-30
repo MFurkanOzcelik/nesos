@@ -19,6 +19,7 @@ use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use crate::remind::clock;
 use crate::shot::{ActTarget, Tint, icon};
 use crate::{Cmd, CmdRow, Ctx, Island};
+use adacik_core::{say, sayf};
 
 pub(crate) const VIEW: &str = "cmd";
 /// The field with the panel's edges, a row with the gap under it, and how many rows are in sight.
@@ -81,7 +82,7 @@ fn kind(a: &Act) -> i32 {
 impl Ctx {
     /// Ctrl+Alt+K: the bar, or away with it.
     pub(crate) fn cmd_bar(self: &Rc<Self>) {
-        self.bar(VIEW, "Komut");
+        self.bar(VIEW, say!("Komut", "Command"));
     }
 
     pub(crate) fn cmd_enter(&self) {
@@ -144,7 +145,7 @@ impl Ctx {
             let wait = hits.iter_mut().find(|h| h.act == Act::Wait);
             let ask = wait.is_some() && !st.no_rates;
             if let Some(h) = wait.filter(|_| st.no_rates) {
-                h.title = rates::ERR_TEXT.into();
+                h.title = rates::err_text().into();
             }
             // The chosen row stays chosen when others come in around it.
             let old = st.hits.get(st.sel).filter(|_| st.sel > 0).map(|h| &h.act);
@@ -255,7 +256,7 @@ impl Ctx {
                 self.cmd_done(&ui);
                 // The bubble beside the island shows it.
                 if !self.settings.borrow().timer_pill {
-                    self.toast("Zamanlayıcı başladı");
+                    self.toast(say!("Zamanlayıcı başladı", "Timer started"));
                 }
                 return;
             }
@@ -273,24 +274,24 @@ impl Ctx {
             }
             Act::Copy(v) => {
                 self.own_clip_text(&v);
-                (icon::CHECK, Tint::Ok, "Kopyalandı".to_string(), v, ActTarget::None)
+                (icon::CHECK, Tint::Ok, say!("Kopyalandı", "Copied").to_string(), v, ActTarget::None)
             }
             Act::Remind { at, name } => {
                 let when = self.rem_add(at, &name);
                 if self.open.get() && self.pinned.get() {
                     self.cmd_done(&ui);
-                    return self.toast(&format!("{when} için hatırlatılacak"));
+                    return self.toast(&sayf!("{when} için hatırlatılacak", "Reminder set: {when}"));
                 }
-                (icon::BELL, Tint::Accent, when, "için hatırlatma kuruldu".into(), ActTarget::Page("remind", "Hatırlatmalar"))
+                (icon::BELL, Tint::Accent, when, say!("için hatırlatma kuruldu", "reminder set").into(), ActTarget::Page("remind", say!("Hatırlatmalar", "Reminders")))
             }
             Act::Event(e) => {
                 let text = e.text.clone();
                 self.cal_put(e);
-                (icon::CHECK, Tint::Ok, "Takvime eklendi".into(), text, ActTarget::Page("calendar", "Takvim"))
+                (icon::CHECK, Tint::Ok, say!("Takvime eklendi", "Added to the calendar").into(), text, ActTarget::Page("calendar", say!("Takvim", "Calendar")))
             }
             Act::Note(t) => {
                 self.notes_put(&t);
-                (icon::CHECK, Tint::Ok, "Not alındı".into(), t, ActTarget::Page("notes", "Notlar"))
+                (icon::CHECK, Tint::Ok, say!("Not alındı", "Note saved").into(), t, ActTarget::Page("notes", say!("Notlar", "Notes")))
             }
         };
         self.cmd_done(&ui);

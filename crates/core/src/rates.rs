@@ -6,7 +6,9 @@ use serde_json::{Map, Value};
 /// main.js `fx:rates`: the stored table is reused for 6 hours.
 pub const TTL_MS: i64 = 6 * 3600 * 1000;
 /// Shown when there is no table at all and the fetch failed.
-pub const ERR_TEXT: &str = "Kurlar alınamadı. İnternet bağlantını kontrol et.";
+pub fn err_text() -> &'static str {
+    crate::say!("Kurlar alınamadı. İnternet bağlantını kontrol et.", "The rates could not be loaded. Check your internet connection.")
+}
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct FxCache {

@@ -69,6 +69,8 @@ pub struct Settings {
     /// "small" | "normal" | "large" | "larger" (`smooth::SIZES`): how large the island is drawn
     /// while its look does not come from Smooth (new in the Rust version).
     pub island_size: String,
+    /// "system" | "tr" | "en" (`lang::LANGS`): the interface language (new in the Rust version).
+    pub language: String,
     /// Tile order; `null` means "use the default order".
     pub order: Option<Vec<String>>,
     pub awake: bool,
@@ -141,6 +143,7 @@ impl Default for Settings {
             always_show: true,
             shape: "notch".into(),
             island_size: "normal".into(),
+            language: "system".into(),
             order: None,
             awake: false,
             privacy: true,
@@ -207,6 +210,7 @@ impl Settings {
         take(&mut m, "alwaysShow", &mut s.always_show);
         take(&mut m, "shape", &mut s.shape);
         take(&mut m, "islandSize", &mut s.island_size);
+        take(&mut m, "language", &mut s.language);
         take(&mut m, "order", &mut s.order);
         take(&mut m, "awake", &mut s.awake);
         take(&mut m, "privacy", &mut s.privacy);
@@ -446,6 +450,15 @@ mod tests {
         let st: State = serde_json::from_value(json!({ "settings": { "islandSize": "small" } })).unwrap();
         assert_eq!(st.settings.island_size, "small");
         assert_eq!(serde_json::to_value(&st).unwrap()["settings"]["islandSize"], "small");
+    }
+
+    #[test]
+    fn language_reads_writes_and_defaults_to_windows() {
+        let st: State = serde_json::from_value(json!({ "settings": { "theme": "dark" } })).unwrap();
+        assert_eq!(st.settings.language, "system");
+        let st: State = serde_json::from_value(json!({ "settings": { "language": "en" } })).unwrap();
+        assert_eq!(st.settings.language, "en");
+        assert_eq!(serde_json::to_value(&st).unwrap()["settings"]["language"], "en");
     }
 
     #[test]

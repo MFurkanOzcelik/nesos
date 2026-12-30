@@ -18,6 +18,7 @@ use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::shot::{ActTarget, Tint, icon};
 use crate::{Ctx, Island, Rem, RemRow, Shelf, now_ms, with_ctx};
+use adacik_core::{say, sayf};
 
 const CARD: &str = "remcard";
 const PAGE: &str = "remind";
@@ -116,7 +117,7 @@ impl Ctx {
         }
         // With the panel open the card is not on screen yet.
         if let Some(name) = news.filter(|_| self.open.get()) {
-            self.toast(&format!("Hatırlatma: {name}"));
+            self.toast(&sayf!("Hatırlatma: {name}", "Reminder: {name}"));
         }
         self.rem_paint_page(&ui);
     }
@@ -154,7 +155,7 @@ impl Ctx {
                         name: it.name.as_str().into(),
                         sub: if due { with_sub(remind::day_name(it.at, c), it) } else { sub_of(it) }.into(),
                         time: remind::time_name(it.at, c).into(),
-                        lit: due || remind::day_name(it.at, c) == "Bugün",
+                        lit: due || c.split(it.at).0 == c.today(),
                         i: i as i32,
                     }
                 }
@@ -206,7 +207,7 @@ impl Ctx {
         g.set_has_draft(true);
         self.rem.borrow_mut().draft = Some(d);
         if ui.get_view() != CARD {
-            ui.set_view_title("Hatırlat".into());
+            ui.set_view_title(say!("Hatırlat", "Remind me").into());
             ui.set_view(CARD.into());
         }
     }
@@ -250,7 +251,7 @@ impl Ctx {
         let at = self.rem.borrow().draft.as_ref().and_then(|d| d.typed);
         match at {
             Some(at) => self.rem_set_time(at),
-            None => self.toast("Zamanı şöyle yaz: cuma 18:30 ya da 20 dk"),
+            None => self.toast(say!("Zamanı şöyle yaz: cuma 18:30 ya da 20 dk", "Write the time like this: friday 6:30 pm or 20 min")),
         }
     }
 
@@ -275,14 +276,14 @@ impl Ctx {
         self.rem_save();
         let when = remind::when_name(at, clock());
         if d.id.is_some() {
-            self.rem_go(&ui, PAGE, "Hatırlatmalar");
+            self.rem_go(&ui, PAGE, say!("Hatırlatmalar", "Reminders"));
         } else if self.held_open() {
             self.rem_go(&ui, "", "");
-            self.toast(&format!("{when} için hatırlatılacak"));
+            self.toast(&sayf!("{when} için hatırlatılacak", "Reminder set: {when}"));
         } else {
             Ctx::bump(&self.hover_gen);
             self.close_panel();
-            self.banner(icon::BELL, Tint::Accent, &when, "için hatırlatma kuruldu", ActTarget::Page(PAGE, "Hatırlatmalar"), 2800);
+            self.banner(icon::BELL, Tint::Accent, &when, say!("için hatırlatma kuruldu", "reminder set"), ActTarget::Page(PAGE, say!("Hatırlatmalar", "Reminders")), 2800);
         }
     }
 
@@ -307,12 +308,12 @@ impl Ctx {
             Some(id) => {
                 self.rem.borrow_mut().list.retain(|x| x.id != id);
                 self.rem_save();
-                self.rem_go(&ui, PAGE, "Hatırlatmalar");
+                self.rem_go(&ui, PAGE, say!("Hatırlatmalar", "Reminders"));
             }
             None if remind::is_link(&d.target) => self.rem_go(&ui, "", ""),
             None => {
                 self.shelf_add(&[d.target]);
-                self.rem_go(&ui, "shelf", "Dosya rafı");
+                self.rem_go(&ui, "shelf", say!("Dosya rafı", "File shelf"));
             }
         }
     }
@@ -333,7 +334,7 @@ impl Ctx {
                 true
             }
             None => {
-                self.toast("Bir bağlantı ya da dosya yolu yapıştır");
+                self.toast(say!("Bir bağlantı ya da dosya yolu yapıştır", "Paste a link or a file path"));
                 false
             }
         }
@@ -389,7 +390,7 @@ impl Ctx {
         if there {
             self.rem_drop(id);
         } else if let Some(ui) = self.ui.upgrade() {
-            ui.global::<Rem>().set_due_sub("Dosya bulunamadı: taşınmış ya da silinmiş".into());
+            ui.global::<Rem>().set_due_sub(say!("Dosya bulunamadı: taşınmış ya da silinmiş", "File not found: moved or deleted").into());
         }
     }
 
@@ -413,7 +414,7 @@ impl Ctx {
             v => {
                 ui.global::<Rem>().set_over(true);
                 if v != CARD {
-                    self.rem_go(&ui, CARD, "Hatırlat");
+                    self.rem_go(&ui, CARD, say!("Hatırlat", "Remind me"));
                 }
             }
         }
@@ -458,7 +459,7 @@ impl Ctx {
             // Several at once are a pile to keep at hand, not one thing to be reminded of.
             (CARD, _) => {
                 self.shelf_add(&paths);
-                self.rem_go(&ui, "shelf", "Dosya rafı");
+                self.rem_go(&ui, "shelf", say!("Dosya rafı", "File shelf"));
             }
             _ => {}
         }

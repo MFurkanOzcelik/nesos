@@ -10,7 +10,9 @@ pub const TTL_MS: i64 = 20 * 60 * 1000;
 /// weather.js `LOC_TTL`: the place found from the connection's address is reused for a day.
 pub const LOC_TTL_MS: i64 = 24 * 3600 * 1000;
 /// `w.err` after a failed fetch (shown when there is nothing cached).
-pub const ERR_TEXT: &str = "Hava durumu alınamadı";
+pub fn err_text() -> &'static str {
+    crate::say!("Hava durumu alınamadı", "The weather could not be loaded")
+}
 
 /// A place: the one the user picked, or the one found from the connection (`auto`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

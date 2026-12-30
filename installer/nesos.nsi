@@ -51,25 +51,41 @@ InstallDirRegKey HKCU "${UNKEY}" "InstallLocation"
 BrandingText "${APPNAME} ${VERSION}"
 
 VIProductVersion "${VERSION}.0"
-VIAddVersionKey /LANG=1055 "ProductName" "${APPNAME}"
-VIAddVersionKey /LANG=1055 "ProductVersion" "${VERSION}"
-VIAddVersionKey /LANG=1055 "FileVersion" "${VERSION}"
-VIAddVersionKey /LANG=1055 "FileDescription" "${APPNAME} kurulumu"
-VIAddVersionKey /LANG=1055 "CompanyName" "${PUBLISHER}"
-VIAddVersionKey /LANG=1055 "LegalCopyright" "${PUBLISHER}"
+!macro VersionInfo LANG DESCRIPTION
+  VIAddVersionKey /LANG=${LANG} "ProductName" "${APPNAME}"
+  VIAddVersionKey /LANG=${LANG} "ProductVersion" "${VERSION}"
+  VIAddVersionKey /LANG=${LANG} "FileVersion" "${VERSION}"
+  VIAddVersionKey /LANG=${LANG} "FileDescription" "${DESCRIPTION}"
+  VIAddVersionKey /LANG=${LANG} "CompanyName" "${PUBLISHER}"
+  VIAddVersionKey /LANG=${LANG} "LegalCopyright" "${PUBLISHER}"
+!macroend
+!insertmacro VersionInfo 1033 "${APPNAME} setup"
+!insertmacro VersionInfo 1055 "${APPNAME} kurulumu"
 
 !define MUI_ICON "nesos.ico"
 !define MUI_UNICON "nesos.ico"
 !define MUI_ABORTWARNING
 !define MUI_FINISHPAGE_RUN "$INSTDIR\${EXE}"
-!define MUI_FINISHPAGE_RUN_TEXT "${APPNAME}'u başlat"
+!define MUI_FINISHPAGE_RUN_TEXT "$(RunText)"
 
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
+; Follows Windows like the island does: Turkish on a Turkish one, the first here on any other.
+!insertmacro MUI_LANGUAGE "English"
 !insertmacro MUI_LANGUAGE "Turkish"
+LangString RunText ${LANG_ENGLISH} "Start ${APPNAME}"
+LangString RunText ${LANG_TURKISH} "${APPNAME}'u başlat"
+LangString AskOld ${LANG_ENGLISH} "A version of ${APPNAME} under its old name (${OLDNAME} 1.3.0) is installed. Remove it?$\r$\nYour settings and notes are kept."
+LangString AskOld ${LANG_TURKISH} "${APPNAME}'un eski adıyla (${OLDNAME} 1.3.0) bir sürümü kurulu. Kaldırılsın mı?$\r$\nAyarların ve notların korunur."
+LangString RemovingOld ${LANG_ENGLISH} "Removing the old version…"
+LangString RemovingOld ${LANG_TURKISH} "Eski sürüm kaldırılıyor…"
+LangString InUse ${LANG_ENGLISH} "The program is still in use and cannot be replaced.$\r$\nClose ${APPNAME} and try again."
+LangString InUse ${LANG_TURKISH} "Program hâlâ kullanımda, değiştirilemiyor.$\r$\n${APPNAME}'u kapatıp yeniden dene."
+LangString NotInstalled ${LANG_ENGLISH} "Not installed: the program is in use."
+LangString NotInstalled ${LANG_TURKISH} "Program kullanımda olduğu için kurulmadı."
 
 Var Updated
 Var ForceRun
@@ -140,10 +156,10 @@ Function RemoveOld
     Return
   ${EndIf}
   ${IfNot} ${Silent}
-    MessageBox MB_YESNO|MB_ICONQUESTION "${APPNAME}'un eski adıyla (${OLDNAME} 1.3.0) bir sürümü kurulu. Kaldırılsın mı?$\r$\nAyarların ve notların korunur." IDYES +2
+    MessageBox MB_YESNO|MB_ICONQUESTION "$(AskOld)" IDYES +2
     Return
   ${EndIf}
-  DetailPrint "Eski sürüm kaldırılıyor…"
+  DetailPrint "$(RemovingOld)"
   ; "<path>" <args>: the path between the quotes, the rest as arguments
   StrCpy $R5 1
   find_quote:
@@ -172,14 +188,14 @@ Section "${APPNAME}"
   ${EndIf}
   ${If} $0 == 1
     ${IfNot} ${Silent}
-      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Program hâlâ kullanımda, değiştirilemiyor.$\r$\n${APPNAME}'u kapatıp yeniden dene." IDRETRY close_app
+      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(InUse)" IDRETRY close_app
     ${EndIf}
     SetErrorLevel 2
     ; an update from inside the island closed it: the old version comes back
     ${If} $ForceRun == 1
       Call StartAgain
     ${EndIf}
-    Abort "Program kullanımda olduğu için kurulmadı."
+    Abort "$(NotInstalled)"
   ${EndIf}
   Call RemoveOld
 

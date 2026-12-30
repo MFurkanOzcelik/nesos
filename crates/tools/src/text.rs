@@ -4,6 +4,7 @@
 use crate::js::{is_js_space, trim};
 use std::cmp::Ordering;
 use std::collections::HashSet;
+use adacik_core::{lang, sayf};
 
 /// The eight buttons of vText, in the reference order (index = `data-t`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -62,6 +63,9 @@ impl TextTool {
 /// `s.toLocaleUpperCase('tr-TR')`: i -> İ, everything else as default Unicode upper-casing
 /// (ı -> I, ß -> SS). Rust's `to_uppercase` alone would turn i into I.
 pub fn upper_tr(s: &str) -> String {
+    if lang::english() {
+        return s.to_uppercase();
+    }
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
         if c == 'i' {
@@ -73,9 +77,12 @@ pub fn upper_tr(s: &str) -> String {
     out
 }
 
-/// `s.toLocaleLowerCase('tr-TR')`: I -> ı, İ -> i, and "I + combining dot above" -> i (CLDR tr
+/// (Plain rules in English, both ways.) `s.toLocaleLowerCase('tr-TR')`: I -> ı, İ -> i, and "I + combining dot above" -> i (CLDR tr
 /// special casing). The rest goes through `str::to_lowercase`, which also handles final sigma.
 pub fn lower_tr(s: &str) -> String {
+    if lang::english() {
+        return s.to_lowercase();
+    }
     let mut pre = String::with_capacity(s.len());
     let mut it = s.chars().peekable();
     while let Some(c) = it.next() {
@@ -135,7 +142,7 @@ pub fn count(s: &str) -> String {
     let chars = s.encode_utf16().count();
     let words = s.split(is_js_space).filter(|w| !w.is_empty()).count();
     let lines = s.split('\n').count();
-    format!("{chars} karakter\n{words} kelime\n{lines} satır")
+    sayf!("{chars} karakter\n{words} kelime\n{lines} satır", "{chars} characters\n{words} words\n{lines} lines")
 }
 
 /// `s.split('\n').sort((a, b) => a.localeCompare(b, 'tr')).join('\n')` (stable sort).
