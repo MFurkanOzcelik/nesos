@@ -1,0 +1,11 @@
+[package]
+name = "adacik-tools"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+adacik-core.workspace = true
+# Approved QR encoder (no features, no transitive deps); replaces the reference vendored qrcode.js.
+qrcodegen = "1.8"

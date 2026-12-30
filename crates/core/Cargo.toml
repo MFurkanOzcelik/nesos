@@ -1,0 +1,11 @@
+[package]
+name = "adacik-core"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+serde = { version = "1", default-features = false, features = ["std", "derive"] }
+# preserve_order: keep key order of the Electron-written file (JS iterates objects in insertion order).
+serde_json = { version = "1", default-features = false, features = ["std", "preserve_order"] }

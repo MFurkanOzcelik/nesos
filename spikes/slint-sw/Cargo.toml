@@ -1,0 +1,35 @@
+[package]
+name = "adacik-spike-slint-sw"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+# Only what the spike needs: winit backend + software renderer. Everything from the default set
+# (femtovg/OpenGL, accessibility/AccessKit, system tray, compat Qt/linuxkms bits) stays off.
+# `unstable-winit-030` gives the window-attributes hook and access to the HWND.
+slint = { version = "=1.19.1", default-features = false, features = [
+    "std",
+    "compat-1-2",
+    "backend-winit",
+    "renderer-software",
+    "unstable-winit-030",
+] }
+
+# Same major version winit already pulls in, so no second copy of windows-sys is compiled.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.52", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_System_Power",
+    "Win32_System_SystemInformation",
+    "Win32_UI_HiDpi",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

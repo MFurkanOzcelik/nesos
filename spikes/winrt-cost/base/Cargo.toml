@@ -1,0 +1,13 @@
+[package]
+name = "cost-base"
+version = "0.1.0"
+edition = "2024"
+[dependencies]
+windows-sys = { version = "0.52", features = ["Win32_UI_WindowsAndMessaging", "Win32_Foundation"] }
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+[workspace]

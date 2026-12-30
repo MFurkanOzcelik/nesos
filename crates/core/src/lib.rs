@@ -1,0 +1,32 @@
+//! State model, settings and the Event/Command types shared by every other crate.
+
+pub mod accent;
+pub mod activity;
+pub mod bass;
+pub mod calendar;
+pub mod claude;
+pub mod clips;
+pub mod closed;
+pub mod event;
+pub mod grid;
+pub mod hotkey;
+pub mod launch;
+pub mod mixer;
+pub mod notes;
+pub mod notif;
+pub mod phone;
+pub mod players;
+pub mod rates;
+pub mod remind;
+pub mod settings;
+pub mod shelf;
+pub mod shot;
+pub mod smart;
+pub mod spotify;
+pub mod smooth;
+pub mod start;
+pub mod store;
+pub mod sysmon;
+pub mod update;
+pub mod weather;
+pub mod when;

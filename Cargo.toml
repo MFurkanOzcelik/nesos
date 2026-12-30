@@ -1,0 +1,36 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+# Stack spikes stay standalone (own lockfiles) so they keep measuring exactly what they measured.
+exclude = ["spikes"]
+
+[workspace.package]
+version = "1.4.0"
+edition = "2024"
+publish = false
+license = "GPL-3.0-only"
+
+[workspace.dependencies]
+adacik-core = { path = "crates/core" }
+adacik-tools = { path = "crates/tools" }
+adacik-win = { path = "crates/win" }
+adacik-net = { path = "crates/net" }
+adacik-phone = { path = "crates/phone" }
+adacik-ui = { path = "crates/ui" }
+# Pinned: the unstable-winit-030 API (window hook, HWND) may break in a minor release.
+slint = { version = "=1.19.1", default-features = false, features = [
+    "std",
+    "compat-1-2",
+    "backend-winit",
+    "renderer-software",
+    "unstable-winit-030",
+] }
+# Same major version winit already pulls in, so no second copy is compiled.
+windows-sys = "0.52"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

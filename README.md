@@ -1,169 +1,107 @@
-<div align="center">
+<img src="docs/media/hero.en.svg" width="100%" alt="Nesos: a small island at sunset. The pill above it grows into the music, a permission Claude asks for, the command bar and a timer.">
 
-<img src="docs/banner.svg" alt="Adacık: the island growing from its closed state to a notification, then to the tools panel" width="100%">
+<p align="center">
+For Windows. Your music, notifications, clipboard, phone<br>and everyday tools are one move away.
+</p>
 
-<h3>A small island at the top of your screen.</h3>
+<p align="center">
+<a href="https://github.com/MFurkanOzcelik/adacik/releases/latest"><b>Download for Windows</b></a>
+&nbsp;·&nbsp; <a href="README.tr.md">Türkçe</a>
+&nbsp;·&nbsp; <a href="https://github.com/MFurkanOzcelik/adacik/releases">What's new</a>
+</p>
 
-<p>Hover over it and your music, notifications, clipboard, phone<br>and a few dozen handy tools are one click away.</p>
+*Nesos* is Greek for “island”. The app used to be called Adacık. **Its interface is in Turkish.**
 
-<a href="https://github.com/MFurkanOzcelik/adacik/releases/latest"><img src="https://img.shields.io/badge/Download_for_Windows-f08a24?style=for-the-badge&logo=windows11&logoColor=white" alt="Download for Windows" height="38"></a>
+## From 175 MB to 9 MB
 
-<br><br>
+<img src="docs/media/memory.en.svg" width="100%" alt="175 squares, each 1 MB of memory. 166 fall away and the 9 that stay become the island's pill.">
 
-[![Release](https://img.shields.io/github/v/release/MFurkanOzcelik/adacik?style=flat-square&color=f08a24&label=release)](https://github.com/MFurkanOzcelik/adacik/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/MFurkanOzcelik/adacik/total?style=flat-square&color=2a2a2e&label=downloads)](https://github.com/MFurkanOzcelik/adacik/releases)
-![Windows 10 | 11](https://img.shields.io/badge/Windows-10%20%7C%2011-2a2a2e?style=flat-square)
-![No telemetry](https://img.shields.io/badge/telemetry-none-2a2a2e?style=flat-square)
-[![License: MIT](https://img.shields.io/badge/license-MIT-2a2a2e?style=flat-square)](LICENSE)
+The first version was built with Electron. Nesos 1.4 was written from scratch in Rust and has no browser engine inside.
 
-<sub><a href="#-features">Features</a> &nbsp;·&nbsp; <a href="#-install">Install</a> &nbsp;·&nbsp; <a href="#-privacy">Privacy</a> &nbsp;·&nbsp; <a href="#-security">Security</a> &nbsp;·&nbsp; <a href="#-development">Development</a></sub>
+<sub>Measured the same way on the same PC: private bytes, island closed, 15 seconds after the start. Electron 1.3.0: 175 MB, without its helper process. Nesos 1.4.0: 8.9–9.5 MB in five runs. It grows by a few MB as you open and use its pages.</sub>
 
-</div>
+## What it does
 
-<br>
+<img src="docs/media/tiles.en.svg" width="100%" alt="Six tiles: music, synced lyrics, timer, clipboard history, phone link and Claude status.">
 
-> [!NOTE]
-> **Adacık** — Turkish for *"little island"* — is a Dynamic Island–style companion for Windows 10 and 11. Its interface is in Turkish.
+**Closed**, it shows the time, the battery and the song that is playing. Notifications, downloads, headphones, volume and brightness changes, and camera or microphone use appear on it for a moment.
 
-<br>
+**Move the mouse over it** and it opens:
 
-<table>
-<tr>
-<td align="center" width="33%"><h3>🫧</h3><b>Out of the way</b><br><sub>A slim pill with the time and battery. It grows only when you hover, or when something happens.</sub></td>
-<td align="center" width="33%"><h3>⚡</h3><b>Light</b><br><sub>Around 1% of one CPU core while idle. Notifications reach the island in about 0.3 s.</sub></td>
-<td align="center" width="33%"><h3>🔒</h3><b>Private</b><br><sub>No account, no telemetry, no API keys. Your data stays on your PC.</sub></td>
-</tr>
-</table>
+- **Music:** control the app that is playing, follow the lyrics, switch between players. With Spotify Premium you can connect it once, then find and play songs from the island.
+- **Command bar:** type `10 dk çay` (a 10-minute tea timer), a sum or the name of an app. It understands Turkish, uses no AI and sends nothing anywhere.
+- **Clipboard and screenshots:** search and pin what you copied; take the text out of a screenshot or send it to your phone.
+- **Phone:** scan a QR code, then send files and messages. Nothing to install on the phone.
+- **Reminders:** drop a link or a file on the island and it comes back at the time you choose.
+- **Claude Code:** see which session is working, and answer its permissions and questions from the island.
+- **Tools:** notes, calendar, weather, translation, currency, calculator, QR codes, colour picker, text capture, file shelf, volume per app, system monitor and quick launch.
 
-## 📸 A closer look
+You can move, resize and hide the tiles. There is a dark and a light theme, and the accent colour can come from Windows or your wallpaper. If you use [Smooth](https://github.com/fursonek/smooth), the island takes on its look.
 
-<table>
-<tr>
-<td width="50%" valign="top"><img src="docs/shot-notifs.png" alt="Notifications page"><p align="center"><sub><b>Notifications</b> — real app icons, history by day, filters</sub></p></td>
-<td width="50%" valign="top"><img src="docs/shot-timer.png" alt="Timer"><p align="center"><sub><b>Timer &amp; stopwatch</b> — keeps counting inside the closed island</sub></p></td>
-</tr>
-<tr>
-<td width="50%" valign="top"><img src="docs/shot-qr.png" alt="QR codes"><p align="center"><sub><b>QR codes</b> — dot styles, colours, logo and label; PNG / SVG</sub></p></td>
-<td width="50%" valign="top"><img src="docs/shot-fx.png" alt="Currency converter"><p align="center"><sub><b>Currency converter</b> — just type <code>100 usd to try</code></sub></p></td>
-</tr>
-</table>
+| Shortcut | What it does |
+|---|---|
+| <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>K</kbd> | Command bar |
+| <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>M</kbd> | New note |
+| <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>N</kbd> | Keep the panel open |
+| <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>S</kbd> | Find a song (with Spotify connected) |
 
-## ✨ Features
+## Install
 
-<table>
-<tr>
-<td width="50%" valign="top">
+1. Download `Nesos-Setup` from the [latest release](https://github.com/MFurkanOzcelik/adacik/releases/latest) and run it.
+2. Move the mouse to the island at the top centre of your screen.
+3. If Windows asks, allow notification access. The island can only show notifications with it.
 
-#### 🏝 In the island
-- **Notifications** with the app's real icon and a light that circles the island in its colour
-- **Screenshot island** — after <kbd>Win</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd>: read the text, shelve it, send it to your phone
-- **Download & copy progress**, Bluetooth headphones and battery, camera / microphone indicator
-- **Volume & brightness** indicator, now playing, timer ring
-- **Do Not Disturb** — a tile, and it follows Windows' own Focus mode
+The installer is not signed. If Windows SmartScreen warns you, choose **More info → Run anyway**.
 
-</td>
-<td width="50%" valign="top">
+If you have Adacık, install Nesos and answer **Evet** (yes) if it asks to remove the old version. Your settings and notes stay. New versions download in the background; you can turn this off in Settings.
 
-#### 📱 Connected
-- **Phone link** — scan a QR code, no app needed: send and receive files and messages, **end-to-end encrypted**, several phones, each with a name
-- **WhatsApp through Phone Link** — the chat and the text instead of *"You may have new messages"*
-- **Media** — control whatever plays, artwork-tinted glass, **scrollable synced lyrics**
-- **Calendar** — Windows Calendar and ICS links, reminders
+Built and tested on Windows 11. Not tested on Windows 10.
 
-</td>
-</tr>
-<tr>
-<td width="50%" valign="top">
+## Privacy
 
-#### 🧰 Tools
-- Clipboard history with images, search and pins
-- File shelf · Notes · Calculator · Text tools
-- Translation (25 languages) · Currency converter · QR codes
-- Weather with a 6-day forecast · Colour picker · OCR
-- System monitor · Start menu · Quick launch · Keep awake
+No account, no telemetry, no ads. Your settings, notes, clipboard and notification history stay on your PC, in `%APPDATA%\klon-notch`.
 
-</td>
-<td width="50%" valign="top">
-
-#### 🎨 Yours
-- Notch or capsule shape · dark / light theme
-- Accent colour from Windows or your wallpaper
-- Tiles on several pages, **resized by dragging their edge**
-- Media card pinned to the side, hide in full screen
-- Pin the panel open with <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>N</kbd>
-- **Automatic updates** from this repository
-
-</td>
-</tr>
-</table>
-
-## 📦 Install
-
-1. Download **`Adacik-Setup-x.x.x.exe`** from the **[latest release](https://github.com/MFurkanOzcelik/adacik/releases/latest)**.
-2. Run it. The island appears at the top of your screen — move the mouse over it.
-
-The installer adds Start menu and desktop shortcuts, installs over an older version and keeps your settings. New versions download in the background and install when you quit (you can turn this off in Settings).
-
-> [!TIP]
-> Allow **notification access** when Windows asks on first start, so notifications can appear in the island.
-
-> [!NOTE]
-> The installer isn't code-signed, so SmartScreen may warn you: **More info → Run anyway**.
-
-## 🔒 Privacy
-
-**No account. No telemetry. No analytics. No API keys.** Settings, notes, clipboard and notification history stay on your computer, in `%APPDATA%\klon-notch`.
-
-- **Phone link** works only inside your local Wi-Fi network and is end-to-end encrypted (NaCl secretbox). Every phone has its own key, every QR code pairs a single phone, every request carries a single-use token.
-- **Notifications, camera / microphone use, downloads, Bluetooth and Do Not Disturb** are read from Windows on your PC and never sent anywhere. Text recognition uses Windows' built-in, offline OCR.
+The phone link works only inside your own network and is end-to-end encrypted. Every phone has its own key.
 
 <details>
-<summary><b>Every online service the app uses, and what it sends</b></summary>
+<summary><b>Features that go online, and what they send</b></summary>
 <br>
-
-Only public, key-less services, and only for the feature that needs them:
 
 | Feature | Service | What is sent |
 |---|---|---|
-| Weather card | [Open-Meteo](https://open-meteo.com) | the coordinates of your city; the name you type when you search for a city |
-| Weather, automatic location | [ipwho.is](https://ipwho.is), fallback [GeoJS](https://www.geojs.io) | your connection's IP address (city-level location) — not used once you pick a city; the card can be turned off |
-| Synced lyrics *(off by default)* | [LRCLIB](https://lrclib.net) | the song's title, artist and length |
-| Currency converter | [ExchangeRate-API](https://www.exchangerate-api.com) | only the request for today's rates |
-| Translation | Google Translate, [MyMemory](https://mymemory.translated.net) | the text you translate |
-| Calendar links you add | the server of that link | a normal request for the calendar |
-| Updates | GitHub (this repository's releases) | a normal download request |
+| Weather | [Open-Meteo](https://open-meteo.com) | Your city's coordinates; the name you type when you look for a city |
+| Automatic location | [ipwho.is](https://ipwho.is), else [GeoJS](https://www.geojs.io) | Your IP address; not used once you pick a city |
+| Lyrics (off at first) | [LRCLIB](https://lrclib.net) | The song's title, artist and length |
+| Song search (if you connect it) | [Spotify](https://developer.spotify.com) | The words you search for and playback commands |
+| Currency | [ExchangeRate-API](https://www.exchangerate-api.com) | Only the request for the day's rates |
+| Translation | Google Translate, [MyMemory](https://mymemory.translated.net) | The text you translate |
+| Calendar links | The server of the link you add | The request for the calendar |
+| Quick launch icons | The site you add | The request for its page and icon |
+| Updates | GitHub | The version check and the download |
+
+Turning on Claude status adds hooks to Claude Code's settings file. They report only to Nesos on your own PC.
 
 </details>
 
-## 🛡 Security
+Found a security problem? Please don't open a public issue, [report it privately](https://github.com/MFurkanOzcelik/adacik/security/advisories/new).
 
-- The app's windows only ever show the app itself: navigation, pop-ups and web views are blocked, and its internal commands are accepted only from its own pages.
-- A strict Content Security Policy blocks foreign scripts, and all outside text (notifications, clipboard, messages, calendar events, song titles…) is escaped before it's shown.
-- The phone link serves nothing without the phone's key; its page is sent with a strict CSP and security headers.
-- No dependency shipped with the app has a known vulnerability (`npm audit --omit=dev`).
+## Build from source
 
-Found a vulnerability? Please report it privately via **[Report a vulnerability](https://github.com/MFurkanOzcelik/adacik/security/advisories/new)** rather than in a public issue.
+You need Windows and [Rust](https://rustup.rs) 1.95 or newer.
 
-## 🛠 Development
-
-<details>
-<summary><b>Build from source</b></summary>
-<br>
-
-```bash
+```powershell
 git clone https://github.com/MFurkanOzcelik/adacik.git
 cd adacik
-npm install        # also builds the small Windows helper (helper/build.ps1)
-npm start          # run in development mode
-npm run dist       # build the installer into dist/
+cargo build --release
+.\target\release\adacik.exe
 ```
 
-Built with Electron. The Windows side — media session, volume, notifications, camera / microphone, downloads, Bluetooth, Do Not Disturb — is read through Windows' own APIs by a small C# helper (`helper/helper.cs`), compiled on install with the C# compiler that ships with Windows (.NET Framework 4). OCR, calendar and app icons use small PowerShell scripts.
+The interface is drawn by Slint's software renderer and talks to Windows directly through Win32 and WinRT. The modules and the decisions behind them are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (in Turkish).
 
-</details>
+## License
 
-<br>
+Nesos is free software under the [GNU GPL, version 3](LICENSE). You may use, study and change it; if you pass on a changed version, its source has to be open under the same license.
 
-<div align="center">
-<sub>Released under the <a href="LICENSE">MIT license</a> · Made with ☕ in Türkiye</sub>
-</div>
+The phone page uses [TweetNaCl.js](https://github.com/dchest/tweetnacl-js).
+
+<a href="https://slint.dev"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/media/made-with-slint-dark.svg"><img src="docs/media/made-with-slint-light.svg" height="60" alt="Made with Slint"></picture></a>

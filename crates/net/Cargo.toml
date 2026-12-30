@@ -1,0 +1,25 @@
+[package]
+name = "adacik-net"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+adacik-core.workspace = true
+# Same crate and spec as adacik-core (already compiled): parses the API answers.
+serde_json = { version = "1", default-features = false, features = ["std", "preserve_order"] }
+
+[target.'cfg(windows)'.dependencies]
+# HTTP through Windows' own WinHTTP: TLS, proxy discovery and gzip come with the system, so no
+# HTTP/TLS crate is compiled in. Only the WinHTTP bindings are added to the shared windows-sys.
+windows-sys = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Networking_WinHttp",
+    # SHA-512 of a downloaded update (BCrypt; the feature is already compiled for adacik-phone).
+    "Win32_Security_Cryptography",
+    # Claude Code status: waiting for an answer, for a change in a folder or for a process to end.
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Threading",
+] }

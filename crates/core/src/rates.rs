@@ -1,0 +1,86 @@
+//! Exchange rates as main.js keeps them in the state file (`fxCache`):
+//! `{ base: 'USD', rates: {CODE: rate}, updated: ms, fetchedAt: ms }`.
+
+use serde_json::{Map, Value};
+
+/// main.js `fx:rates`: the stored table is reused for 6 hours.
+pub const TTL_MS: i64 = 6 * 3600 * 1000;
+/// Shown when there is no table at all and the fetch failed.
+pub const ERR_TEXT: &str = "Kurlar alınamadı. İnternet bağlantını kontrol et.";
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct FxCache {
+    pub base: String,
+    /// In the order the API sent them (the file keeps that order).
+    pub rates: Vec<(String, f64)>,
+    /// When the API last updated its rates (`time_last_update_unix * 1000`).
+    pub updated: i64,
+    /// When we fetched them.
+    pub fetched_at: i64,
+}
+
+impl FxCache {
+    /// Reads `fxCache` from the state file's top-level keys; `None` when missing or malformed.
+    pub fn from_state(extra: &Map<String, Value>) -> Option<FxCache> {
+        let o = extra.get("fxCache")?.as_object()?;
+        let rates = o
+            .get("rates")?
+            .as_object()?
+            .iter()
+            .filter_map(|(k, v)| Some((k.clone(), v.as_f64()?)))
+            .collect();
+        let int = |k: &str| o.get(k).and_then(Value::as_f64).map_or(0, |v| v as i64);
+        Some(FxCache {
+            base: o.get("base").and_then(Value::as_str).unwrap_or("USD").to_string(),
+            rates,
+            updated: int("updated"),
+            fetched_at: int("fetchedAt"),
+        })
+    }
+
+    pub fn to_value(&self) -> Value {
+        let mut rates = Map::new();
+        for (k, v) in &self.rates {
+            rates.insert(k.clone(), json_num(*v));
+        }
+        let mut m = Map::new();
+        m.insert("base".into(), self.base.clone().into());
+        m.insert("rates".into(), Value::Object(rates));
+        m.insert("updated".into(), self.updated.into());
+        m.insert("fetchedAt".into(), self.fetched_at.into());
+        Value::Object(m)
+    }
+
+    /// `Date.now() - c.fetchedAt < 6 * 36e5`.
+    pub fn fresh(&self, now: i64) -> bool {
+        now - self.fetched_at < TTL_MS
+    }
+}
+
+/// A number as `JSON.stringify` writes it (whole numbers without ".0").
+fn json_num(v: f64) -> Value {
+    if v.is_finite() && v.fract() == 0.0 && v.abs() < 9.0e15 { Value::from(v as i64) } else { Value::from(v) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn round_trip() {
+        let extra = json!({"fxCache": {"base": "USD", "rates": {"USD": 1, "TRY": 42.4512, "EUR": 0.86},
+            "updated": 1764547351000i64, "fetchedAt": 1764600000000i64}});
+        let c = FxCache::from_state(extra.as_object().unwrap()).unwrap();
+        assert_eq!(c.rates[1], ("TRY".to_string(), 42.4512));
+        assert_eq!(c.to_value(), extra["fxCache"]);
+        assert!(c.fresh(1764600000000 + TTL_MS - 1));
+        assert!(!c.fresh(1764600000000 + TTL_MS));
+    }
+
+    #[test]
+    fn malformed_is_none() {
+        assert_eq!(FxCache::from_state(json!({"fxCache": {"rates": 3}}).as_object().unwrap()), None);
+        assert_eq!(FxCache::from_state(&Map::new()), None);
+    }
+}

@@ -1,0 +1,27 @@
+[package]
+name = "adacik-phone"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+adacik-core.workspace = true
+# Same crate and spec as adacik-core (already compiled): the sealed JSON bodies.
+serde_json = { version = "1", default-features = false, features = ["std", "preserve_order"] }
+# XSalsa20-Poly1305 secretbox (RustCrypto), byte-compatible with tweetnacl's `secretbox` that the
+# phone page uses. No default features: no getrandom / rand_core (nonces come from the system RNG
+# below), `alloc` only for Vec-returning encrypt/decrypt.
+crypto_secretbox = { version = "0.1.1", default-features = false, features = ["salsa20", "alloc"] }
+
+[target.'cfg(windows)'.dependencies]
+# Already in the build (winit, adacik-win): BCryptGenRandom and the adapter list (LAN address).
+windows-sys = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Security_Cryptography",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_NetworkManagement_Ndis",
+    "Win32_Networking_WinSock",
+    # CancelIoEx: ends a blocked accept.
+    "Win32_System_IO",
+] }

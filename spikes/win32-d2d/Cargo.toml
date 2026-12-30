@@ -1,0 +1,39 @@
+[package]
+name = "spike-win32-d2d"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+# Stand-alone spike: keeps it out of any future workspace in the repo root.
+[workspace]
+
+[dependencies]
+# Already a transitive dependency of `windows`; named directly only for `Vector2` (DrawTextLayout origin).
+windows-numerics = { version = "0.3", default-features = false }
+
+[dependencies.windows]
+version = "0.62"
+default-features = false
+features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Direct2D",
+    "Win32_Graphics_Direct2D_Common",
+    "Win32_Graphics_DirectWrite",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Power",
+    "Win32_System_SystemInformation",
+    "Win32_System_SystemServices",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
+]
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

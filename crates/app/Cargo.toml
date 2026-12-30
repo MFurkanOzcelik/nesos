@@ -1,0 +1,13 @@
+[package]
+name = "adacik"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+adacik-core.workspace = true
+adacik-win.workspace = true
+adacik-net.workspace = true
+adacik-ui.workspace = true
+adacik-phone.workspace = true

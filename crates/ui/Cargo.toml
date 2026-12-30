@@ -1,0 +1,17 @@
+[package]
+name = "adacik-ui"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+adacik-core.workspace = true
+adacik-tools.workspace = true
+adacik-win.workspace = true
+adacik-net.workspace = true
+adacik-phone.workspace = true
+# Same crate and spec as adacik-core (already compiled): builds the stored calcHist / colors /
+# settings.timer / settings.qr values.
+serde_json = { version = "1", default-features = false, features = ["std", "preserve_order"] }
+slint.workspace = true
