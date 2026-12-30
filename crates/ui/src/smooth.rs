@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::time::Duration;
 
 use adacik_core::settings::Settings;
-use adacik_core::smooth::Smooth;
+use adacik_core::smooth::{Smooth, size_factor};
 
 use crate::{Ctx, apply_appearance, with_ctx};
 
@@ -71,9 +71,10 @@ pub(crate) fn look(s: &Settings) -> Option<Smooth> {
     if s.smooth_look { SMOOTH.with(|x| x.borrow().clone()) } else { None }
 }
 
-/// How large the island is drawn, on top of Windows' own scale.
+/// How large the island is drawn, on top of Windows' own scale: Smooth's size while its look is
+/// taken over, our own setting otherwise.
 pub(crate) fn size(s: &Settings) -> f64 {
-    look(s).map_or(1.0, |l| l.size)
+    look(s).map_or_else(|| size_factor(&s.island_size), |l| l.size)
 }
 
 impl Ctx {

@@ -36,7 +36,7 @@ The first version was built with Electron. Nesos 1.4 was written from scratch in
 - **Claude Code:** see which session is working, and answer its permissions and questions from the island.
 - **Tools:** notes, calendar, weather, translation, currency, calculator, QR codes, colour picker, text capture, file shelf, volume per app, system monitor and quick launch.
 
-You can move, resize and hide the tiles. There is a dark and a light theme, and the accent colour can come from Windows or your wallpaper. If you use [Smooth](https://github.com/fursonek/smooth), the island takes on its look.
+You can move, resize and hide the tiles, and pick one of four sizes for the island itself. There is a dark and a light theme, and the accent colour can come from Windows or your wallpaper. If you use [Smooth](https://github.com/fursonek/smooth), the island takes on its look.
 
 | Shortcut | What it does |
 |---|---|

@@ -36,7 +36,7 @@ Windows için. Müziğin, bildirimlerin, panon, telefonun<br>ve sık kullandığ
 - **Claude Code:** hangi oturum çalışıyor gör, izinleri ve soruları adadan yanıtla.
 - **Araçlar:** notlar, takvim, hava durumu, çeviri, döviz, hesap makinesi, QR kodu, renk seçici, metin yakalama, dosya rafı, uygulama başına ses, sistem izleyici ve hızlı başlat.
 
-Kutucukları taşıyabilir, boyutlandırabilir ve gizleyebilirsin. Koyu ve açık tema var; vurgu rengi Windows'tan ya da duvar kâğıdından gelebilir. [Smooth](https://github.com/fursonek/smooth) kullanıyorsan ada onun görünümüne uyar.
+Kutucukları taşıyabilir, boyutlandırabilir ve gizleyebilir, adanın kendisi için dört boyuttan birini seçebilirsin. Koyu ve açık tema var; vurgu rengi Windows'tan ya da duvar kâğıdından gelebilir. [Smooth](https://github.com/fursonek/smooth) kullanıyorsan ada onun görünümüne uyar.
 
 | Kısayol | Ne yapar |
 |---|---|

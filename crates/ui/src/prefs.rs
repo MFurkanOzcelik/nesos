@@ -9,7 +9,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use adacik_core::settings::Settings;
-use adacik_core::smooth::Accent;
+use adacik_core::smooth::{Accent, SIZES, size_name};
 use slint::{ComponentHandle, SharedString};
 
 use crate::{Ctx, FALLBACK_ACCENT, Island, Prefs, parse_hex, with_ctx};
@@ -75,9 +75,10 @@ impl Ctx {
     pub(crate) fn prefs_paint(&self, ui: &Island) {
         let s = self.settings.borrow();
         let g = ui.global::<Prefs>();
-        // While the look comes from Smooth, the two segments show what that is.
+        // While the look comes from Smooth, its three segments show what that is.
         let look = crate::smooth::look(&s);
         g.set_theme(index(&THEMES, look.as_ref().map_or(s.theme.as_str(), |l| l.theme)));
+        g.set_island_size(index(&SIZES, look.as_ref().map_or(s.island_size.as_str(), |l| size_name(l.size))));
         // vSettings lights "Windows" for anything that is neither "custom" nor "wallpaper".
         g.set_accent_mode(match (look.map(|l| l.accent), s.accent_mode.as_str()) {
             (Some(Accent::Wallpaper), _) | (None, "wallpaper") => 1,
@@ -123,10 +124,11 @@ impl Ctx {
         // Picking one of them here is a choice against Smooth's: stop following it, keeping what it
         // looked like so that only the picked one changes.
         let look = crate::smooth::look(&self.settings.borrow());
-        if let Some(look) = look.filter(|_| matches!(key, "theme" | "accentMode")) {
+        if let Some(look) = look.filter(|_| matches!(key, "theme" | "accentMode" | "islandSize")) {
             self.update_settings(|s| {
                 s.smooth_look = false;
                 s.theme = look.theme.into();
+                s.island_size = size_name(look.size).into();
                 match look.accent {
                     Accent::Wallpaper => s.accent_mode = "wallpaper".into(),
                     Accent::Windows => s.accent_mode = "windows".into(),
@@ -146,6 +148,14 @@ impl Ctx {
             "shape" => {
                 let Some(v) = pick(&SHAPES) else { return };
                 self.update_settings(|s| s.shape = v.into());
+            }
+            "islandSize" => {
+                let Some(v) = pick(&SIZES) else { return };
+                if self.settings.borrow().island_size != v {
+                    // A smaller panel may leave the cursor outside, as moving it does.
+                    self.keep_open();
+                }
+                self.update_settings(|s| s.island_size = v.into());
             }
             "position" => {
                 let Some(v) = pick(&POSITIONS) else { return };

@@ -8529,6 +8529,8 @@ slint::slint! {
         in property <int> accent-mode;
         // 0 notch, 1 capsule
         in property <int> shape;
+        // 0 small, 1 normal, 2 large, 3 larger
+        in property <int> island-size: 1;
         // 0 left, 1 centre, 2 right
         in property <int> position: 1;
         in property <bool> hover-open;
@@ -8725,6 +8727,13 @@ slint::slint! {
                                 items: ["Çentik", "Kapsül"];
                                 sel: Prefs.shape;
                                 chosen(i) => { Prefs.choose("shape", i); }
+                            }
+                            SegLine {
+                                focus-in(t, h) => { root.reveal(t, h); }
+                                text: "Boyut";
+                                items: ["%88", "%100", "%114", "%130"];
+                                sel: Prefs.island-size;
+                                chosen(i) => { Prefs.choose("islandSize", i); }
                             }
                             SegLine {
                                 focus-in(t, h) => { root.reveal(t, h); }
@@ -14314,7 +14323,7 @@ impl Ctx {
         }
     }
 
-    /// Physical pixels per logical one: Windows' scale times Smooth's size.
+    /// Physical pixels per logical one: Windows' scale times the island's own size.
     fn scale(&self) -> f64 {
         self.sys_scale.get() * smooth::size(&self.settings.borrow())
     }
@@ -14337,7 +14346,7 @@ impl Ctx {
         }
     }
 
-    /// Windows' scale or Smooth's size may have changed: the renderer is told ours, and the window
+    /// Windows' scale or the island's size may have changed: the renderer is told ours, and the window
     /// with everything measured in pixels follows.
     fn rescale(&self, ui: &Island) {
         let s = self.scale() as f32;
@@ -15537,7 +15546,7 @@ pub fn run(init: Init) -> Result<(), PlatformError> {
                     ctx.pointer_left();
                 }
                 WindowEvent::Focused(got) => ctx.bar_focus(*got),
-                // Slint would take Windows' scale as it is; ours has Smooth's size in it.
+                // Slint would take Windows' scale as it is; ours has the island's size in it.
                 WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
                     ctx.sys_scale.set(*scale_factor);
                     // Later: winit still resizes the window itself after this event.

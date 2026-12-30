@@ -101,14 +101,7 @@ impl Smooth {
                 }
                 ("look", "album_colour") => s.album_colour = on(true),
                 ("look", "marquee") => s.marquee = on(true),
-                ("general", "size") => {
-                    s.size = match v {
-                        "small" => 0.88,
-                        "large" => 1.14,
-                        "larger" => 1.3,
-                        _ => 1.0,
-                    }
-                }
+                ("general", "size") => s.size = size_factor(v),
                 ("general", "media_keys") => s.volume = on(true),
                 ("alerts", "in_pill") => s.notifs = on(true),
                 ("alerts", "shots") => s.shots = on(true),
@@ -118,6 +111,25 @@ impl Smooth {
         }
         s
     }
+}
+
+/// The names of the sizes, smallest first; our own setting uses Smooth's steps, so that following
+/// it or not never changes what can be picked.
+pub const SIZES: [&str; 4] = ["small", "normal", "large", "larger"];
+
+/// What a size's name means; anything else is the normal size.
+pub fn size_factor(name: &str) -> f64 {
+    match name {
+        "small" => 0.88,
+        "large" => 1.14,
+        "larger" => 1.3,
+        _ => 1.0,
+    }
+}
+
+/// The name of a size `size_factor` gave.
+pub fn size_name(factor: f64) -> &'static str {
+    SIZES.into_iter().find(|n| size_factor(n) == factor).unwrap_or("normal")
 }
 
 fn hex(v: &str) -> Option<u32> {
@@ -139,6 +151,14 @@ mod tests {
         assert!((s.tint - 0.6976).abs() < 0.001);
         assert_eq!((s.volume, s.notifs, s.shots, s.quiet), (false, true, false, true));
         assert_eq!((s.album_colour, s.marquee, s.size), (false, false, 0.88));
+    }
+
+    #[test]
+    fn sizes_have_a_name_each() {
+        for n in SIZES {
+            assert_eq!(size_name(size_factor(n)), n);
+        }
+        assert_eq!(size_factor("odd"), 1.0);
     }
 
     #[test]

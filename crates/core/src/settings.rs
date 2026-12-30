@@ -66,6 +66,9 @@ pub struct Settings {
     pub always_show: bool,
     /// "notch" | "capsule".
     pub shape: String,
+    /// "small" | "normal" | "large" | "larger" (`smooth::SIZES`): how large the island is drawn
+    /// while its look does not come from Smooth (new in the Rust version).
+    pub island_size: String,
     /// Tile order; `null` means "use the default order".
     pub order: Option<Vec<String>>,
     pub awake: bool,
@@ -137,6 +140,7 @@ impl Default for Settings {
             on_top: true,
             always_show: true,
             shape: "notch".into(),
+            island_size: "normal".into(),
             order: None,
             awake: false,
             privacy: true,
@@ -202,6 +206,7 @@ impl Settings {
         take(&mut m, "onTop", &mut s.on_top);
         take(&mut m, "alwaysShow", &mut s.always_show);
         take(&mut m, "shape", &mut s.shape);
+        take(&mut m, "islandSize", &mut s.island_size);
         take(&mut m, "order", &mut s.order);
         take(&mut m, "awake", &mut s.awake);
         take(&mut m, "privacy", &mut s.privacy);
@@ -432,6 +437,15 @@ mod tests {
         for (k, v) in keys.as_object().unwrap() {
             assert_eq!(&out["settings"][k], v, "{k}");
         }
+    }
+
+    #[test]
+    fn island_size_reads_writes_and_defaults_to_normal() {
+        let st: State = serde_json::from_value(json!({ "settings": { "theme": "dark" } })).unwrap();
+        assert_eq!(st.settings.island_size, "normal");
+        let st: State = serde_json::from_value(json!({ "settings": { "islandSize": "small" } })).unwrap();
+        assert_eq!(st.settings.island_size, "small");
+        assert_eq!(serde_json::to_value(&st).unwrap()["settings"]["islandSize"], "small");
     }
 
     #[test]

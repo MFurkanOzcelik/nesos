@@ -337,6 +337,10 @@ sistemin yazı tipine (Segoe UI) düşer. Arayüz 400/500/600 kullanır.
     `ui.keepUntil`), üzerine gelince aç, her zaman göster, hava durumu kartı, her zaman üstte, çalan
     şarkıyı göster, senkron sözler, tam ekranda gizle, bildirimleri göster, Windows rahatsız etme
     izleme, ses göstergesi, medyayı sağa sabitle, zamanlayıcıyı adada göster, düzeni sıfırla, çıkış.
+  - **Boyut** (Electron'da yok): `islandSize` = `small` / `normal` / `large` / `larger` (%88 / 100 / 114 / 130,
+    `smooth::SIZES`; varsayılan `normal`), Windows ölçeğinin üstüne çarpan (`ui::smooth::size`). Görünüm
+    Smooth'tan alınıyorsa Smooth'un boyutu geçerlidir ve satır onu gösterir; satırdan seçim yapmak, tema ve
+    vurgu renginde olduğu gibi, Smooth'u izlemeyi bırakır ve öbür değerleri olduğu gibi devralır.
   - **Başlangıçta aç:** Electron `setLoginItemSettings` eşdeğeri (`win::set_login_item`):
     `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` değeri `com.adacik.app` = `"<exe yolu>"`,
     açarken `Explorer\StartupApproved\Run` içindeki aynı adlı değer silinir; kapatırken ikisi de
@@ -934,7 +938,7 @@ Seçilen görünüm "A · Cam ada" (`docs/PLAN_SMOOTH.md`).
   yok); klasör 400 ms sessiz kalınca okunur. `ADACIK_TEST_SMOOTH` denemede başka klasör gösterir.
 - **Ayar anahtarları:** `smoothLook`, `smoothDnd` (varsayılan açık), `smoothOsd`, `smoothNotifs`, `smoothShots` (varsayılan
   kapalı: Smooth çalışırken aynı bilgi adada ikinci kez çıkmaz). Smooth kurulu değilse ayar grubu görünmez.
-  Tema ya da vurgu Nesos'tan seçilirse `smoothLook` kapanır.
+  Tema, vurgu ya da boyut Nesos'tan seçilirse `smoothLook` kapanır.
 - Susturma, gösterilecek anda `SmoothShell` penceresi aranarak yapılır. Susturulan bildirim geçmişe yazılır.
   Takvim ve telefon bildirimleri ile parlaklık göstergesi susturulmaz; onları Smooth göstermez.
 - **Smooth'un rahatsız etme modu** yalnız Smooth çalışırken sayılır; her sorulduğunda pencere yeniden aranır.
