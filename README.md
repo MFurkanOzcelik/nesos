@@ -5,9 +5,9 @@ For Windows. Your music, notifications, clipboard, phone<br>and everyday tools a
 </p>
 
 <p align="center">
-<a href="https://github.com/MFurkanOzcelik/adacik/releases/latest"><b>Download for Windows</b></a>
+<a href="https://github.com/MFurkanOzcelik/nesos/releases/latest"><b>Download for Windows</b></a>
 &nbsp;·&nbsp; <a href="README.tr.md">Türkçe</a>
-&nbsp;·&nbsp; <a href="https://github.com/MFurkanOzcelik/adacik/releases">What's new</a>
+&nbsp;·&nbsp; <a href="https://github.com/MFurkanOzcelik/nesos/releases">What's new</a>
 </p>
 
 *Nesos* is Greek for “island”. The app used to be called Adacık. **Its interface is in Turkish.**
@@ -47,7 +47,7 @@ You can move, resize and hide the tiles. There is a dark and a light theme, and 
 
 ## Install
 
-1. Download `Nesos-Setup` from the [latest release](https://github.com/MFurkanOzcelik/adacik/releases/latest) and run it.
+1. Download `Nesos-Setup` from the [latest release](https://github.com/MFurkanOzcelik/nesos/releases/latest) and run it.
 2. Move the mouse to the island at the top centre of your screen.
 3. If Windows asks, allow notification access. The island can only show notifications with it.
 
@@ -83,15 +83,15 @@ Turning on Claude status adds hooks to Claude Code's settings file. They report 
 
 </details>
 
-Found a security problem? Please don't open a public issue, [report it privately](https://github.com/MFurkanOzcelik/adacik/security/advisories/new).
+Found a security problem? Please don't open a public issue, [report it privately](https://github.com/MFurkanOzcelik/nesos/security/advisories/new).
 
 ## Build from source
 
 You need Windows and [Rust](https://rustup.rs) 1.95 or newer.
 
 ```powershell
-git clone https://github.com/MFurkanOzcelik/adacik.git
-cd adacik
+git clone https://github.com/MFurkanOzcelik/nesos.git
+cd nesos
 cargo build --release
 .\target\release\adacik.exe
 ```

@@ -8,7 +8,8 @@ Kullanıcının gördüğü her yerde ad "Nesos": metinler, `Nesos.exe`, `Progra
 dosyası, `Resimler\Nesos`, `İndirilenler\Nesos`. Şunlar bilerek eski adda kaldı:
 - `com.adacik.app` (bildirim kimliği, açılış ve kaldırma kaydı) ve `%APPDATA%\klon-notch`: ayarlar ve 1.3.0'dan geçiş.
 - `X-Adacik` başlığı (Claude ayar dosyasındaki kancalar) ve telefondaki `adacik.dev` kaydı: eşleşmeler.
-- GitHub deposu `adacik` (1.3.0 güncellemeyi oradan arar), `adacik-updater` klasörü.
+- `adacik-updater` klasörü. GitHub deposunun adı da `nesos` oldu; 1.3.0 ve 1.4.0 eski adresi (`adacik`) sorar ve GitHub'ın
+  yönlendirmesiyle bulur. **`adacik` adıyla yeni depo açılmaz:** yönlendirme biter, o sürümler güncelleme alamaz.
 - Crate adları, `ADACIK_*` ortam değişkenleri, pencere sınıfları: yalnız kodda görünür.
 
 Kurulum eski adla kurulmuş sürümü bulursa programı `Programs\Nesos`a taşır (kullanıcının seçtiği klasör
@@ -706,7 +707,7 @@ sistemin yazı tipine (Segoe UI) düşer. Arayüz 400/500/600 kullanır.
     ekranı yan yana düzen; (5) cihaz simgesi apple/android çizgisi, Electron'daki gibi.
 - **Aşama 10 — güncelleyici** (`core::update`, `adacik_net::update`, `ui::update`; updater.js,
   app.js `paintUpd`, electron-updater GitHub sağlayıcısı):
-  - **Akış:** `api.github.com/repos/MFurkanOzcelik/adacik/releases/latest` (taslak/ön sürüm
+  - **Akış:** `api.github.com/repos/MFurkanOzcelik/nesos/releases/latest` (taslak/ön sürüm
     alınmaz) → varlıklardan `latest.yml` (electron-builder biçimi: `version`, `files[].url/sha512/size`,
     eski `path/sha512`) → sürüm semver ile karşılaştırılır (yalnız kesin yeni ve ön sürüm olmayan) →
     ilk `.exe` dosyası indirilir. **Bütünlük:** electron-updater gibi boyut + `latest.yml`'deki

@@ -5,9 +5,9 @@ Windows için. Müziğin, bildirimlerin, panon, telefonun<br>ve sık kullandığ
 </p>
 
 <p align="center">
-<a href="https://github.com/MFurkanOzcelik/adacik/releases/latest"><b>Windows için indir</b></a>
+<a href="https://github.com/MFurkanOzcelik/nesos/releases/latest"><b>Windows için indir</b></a>
 &nbsp;·&nbsp; <a href="README.md">English</a>
-&nbsp;·&nbsp; <a href="https://github.com/MFurkanOzcelik/adacik/releases">Yenilikler</a>
+&nbsp;·&nbsp; <a href="https://github.com/MFurkanOzcelik/nesos/releases">Yenilikler</a>
 </p>
 
 *Nesos*, Yunancada “ada” demek. Uygulamanın eski adı Adacık'tı.
@@ -47,7 +47,7 @@ Kutucukları taşıyabilir, boyutlandırabilir ve gizleyebilirsin. Koyu ve açı
 
 ## Kurulum
 
-1. [Son sürümden](https://github.com/MFurkanOzcelik/adacik/releases/latest) `Nesos-Setup` dosyasını indir ve çalıştır.
+1. [Son sürümden](https://github.com/MFurkanOzcelik/nesos/releases/latest) `Nesos-Setup` dosyasını indir ve çalıştır.
 2. Fareyi ekranın üst ortasındaki adaya götür.
 3. Windows sorarsa bildirim erişimine izin ver; bildirimler adada ancak böyle görünür.
 
@@ -83,15 +83,15 @@ Claude durumu açılınca Claude Code'un ayar dosyasına kancalar eklenir. Bu ka
 
 </details>
 
-Güvenlik açığı bulursan lütfen herkese açık kayıt açma, [özel olarak bildir](https://github.com/MFurkanOzcelik/adacik/security/advisories/new).
+Güvenlik açığı bulursan lütfen herkese açık kayıt açma, [özel olarak bildir](https://github.com/MFurkanOzcelik/nesos/security/advisories/new).
 
 ## Kaynaktan derleme
 
 Windows ve [Rust](https://rustup.rs) 1.95 ya da üstü gerekir.
 
 ```powershell
-git clone https://github.com/MFurkanOzcelik/adacik.git
-cd adacik
+git clone https://github.com/MFurkanOzcelik/nesos.git
+cd nesos
 cargo build --release
 .\target\release\adacik.exe
 ```

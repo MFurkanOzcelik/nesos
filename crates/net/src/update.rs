@@ -30,7 +30,7 @@ use adacik_core::update::{self as upd, Status, UpdateState};
 use crate::http;
 
 /// The release feed of the published app (package.json `build.publish`).
-const RELEASE_API: &str = "https://api.github.com/repos/MFurkanOzcelik/adacik/releases/latest";
+const RELEASE_API: &str = "https://api.github.com/repos/MFurkanOzcelik/nesos/releases/latest";
 const USER_AGENT: &str = "Nesos-Updater";
 /// Every WinHTTP step of a check or download.
 const STEP_TIMEOUT: Duration = Duration::from_secs(30);
