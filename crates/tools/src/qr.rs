@@ -63,6 +63,66 @@ impl QrOpts {
     }
 }
 
+/// What the page asks for, one list for all kinds: the link; the network's name and password; the
+/// contact's name, phone and mail; the text.
+pub const FIELDS: usize = 7;
+/// The field "Yapıştır" fills for a kind (only a link and a text have it).
+pub fn main_field(kind: i32) -> usize {
+    if kind == 3 { 6 } else { 0 }
+}
+
+/// The text the code holds for `kind` (0 link, 1 Wi-Fi, 2 contact, 3 text); empty while there is
+/// not enough to make one of. Phones know these forms and offer to open, join or save.
+pub fn payload(kind: i32, f: &[String; FIELDS]) -> String {
+    match kind {
+        0 => link(f[0].trim()),
+        1 => wifi(&f[1], &f[2]),
+        2 => contact(f[3].trim(), f[4].trim(), f[5].trim()),
+        _ => f[6].trim().to_string(),
+    }
+}
+
+/// A camera takes "ornek.com" for a text; with its scheme it is a link.
+fn link(t: &str) -> String {
+    let bare = t.contains('.') && !t.contains(char::is_whitespace) && !t.contains("://") && !t.contains('@');
+    let named = ["mailto:", "tel:", "sms:", "geo:"].iter().any(|s| t.to_lowercase().starts_with(s));
+    if bare && !named { format!("https://{t}") } else { t.to_string() }
+}
+
+/// `WIFI:T:WPA;S:name;P:password;;`. WPA also covers WPA2 and WPA3; without a password the
+/// network is an open one.
+fn wifi(name: &str, pass: &str) -> String {
+    let esc = |s: &str| {
+        s.chars().fold(String::new(), |mut o, c| {
+            if matches!(c, '\\' | ';' | ',' | ':' | '"') {
+                o.push('\\');
+            }
+            o.push(c);
+            o
+        })
+    };
+    match (name.trim(), pass) {
+        ("", _) => String::new(),
+        (n, "") => format!("WIFI:T:nopass;S:{};;", esc(n)),
+        (n, p) => format!("WIFI:T:WPA;S:{};P:{};;", esc(n), esc(p)),
+    }
+}
+
+/// A vCard 3.0, the version every phone reads. It must have a name: the number stands in for one.
+fn contact(name: &str, phone: &str, mail: &str) -> String {
+    let esc = |s: &str| s.replace('\\', "\\\\").replace(';', "\\;").replace(',', "\\,");
+    let Some(full) = [name, phone, mail].into_iter().find(|s| !s.is_empty()) else { return String::new() };
+    let (given, family) = name.rsplit_once(' ').unwrap_or((full, ""));
+    let mut v = format!("BEGIN:VCARD\nVERSION:3.0\nN:{};{};;;\nFN:{}\n", esc(family.trim()), esc(given.trim()), esc(full));
+    if !phone.is_empty() {
+        v += &format!("TEL;TYPE=CELL:{}\n", esc(phone));
+    }
+    if !mail.is_empty() {
+        v += &format!("EMAIL:{}\n", esc(mail));
+    }
+    v + "END:VCARD"
+}
+
 /// Why a code could not be produced ("Metin bir QR kod için çok uzun" in the UI).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum QrError {
@@ -303,6 +363,30 @@ pub fn sized(svg: &str, px: u32) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn payloads() {
+        let of = |kind: i32, set: &[(usize, &str)]| {
+            let mut f: [String; FIELDS] = Default::default();
+            set.iter().for_each(|(i, v)| f[*i] = v.to_string());
+            payload(kind, &f)
+        };
+        assert_eq!(of(0, &[(0, " ornek.com/davet ")]), "https://ornek.com/davet");
+        assert_eq!(of(0, &[(0, "http://ornek.com")]), "http://ornek.com");
+        assert_eq!(of(0, &[(0, "TEL:0212.555")]), "TEL:0212.555");
+        assert_eq!(of(0, &[(0, "merhaba. dünya")]), "merhaba. dünya");
+        assert_eq!(of(1, &[(1, "Ev"), (2, "gizli 12")]), "WIFI:T:WPA;S:Ev;P:gizli 12;;");
+        assert_eq!(of(1, &[(1, "A;B:\"C\""), (2, "a\\,b")]), "WIFI:T:WPA;S:A\\;B\\:\\\"C\\\";P:a\\\\\\,b;;");
+        assert_eq!(of(1, &[(1, "Kafe")]), "WIFI:T:nopass;S:Kafe;;");
+        assert_eq!(of(1, &[(2, "parola")]), "");
+        assert_eq!(
+            of(2, &[(3, "Ayşe Nur Yılmaz"), (4, "+90 555"), (5, "a@b.com")]),
+            "BEGIN:VCARD\nVERSION:3.0\nN:Yılmaz;Ayşe Nur;;;\nFN:Ayşe Nur Yılmaz\nTEL;TYPE=CELL:+90 555\nEMAIL:a@b.com\nEND:VCARD"
+        );
+        assert!(of(2, &[(4, "555")]).contains("N:;555;;;\nFN:555\n"));
+        assert_eq!(of(2, &[]), "");
+        assert_eq!(of(3, &[(6, " selam "), (0, "x")]), "selam");
+    }
 
     #[test]
     fn sized_for_a_picture() {

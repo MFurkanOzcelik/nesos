@@ -16,7 +16,7 @@ use adacik_core::event::EventSender;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::{CLOSE_DELAY, Claude as Global, ClaudeChoice, ClaudeRow, Ctx, Island, now_ms, with_ctx};
-use adacik_core::say;
+use adacik_core::{say, sayf};
 
 /// How long a finished session is named.
 const TOLD: Duration = Duration::from_secs(5);
@@ -29,6 +29,8 @@ pub(crate) struct ClaudeState {
     list: Sessions,
     told: Option<Session>,
     told_timer: slint::Timer,
+    /// For jobs in the background that nothing is heard of any more.
+    rest_timer: slint::Timer,
     /// The user opened the list.
     listed: bool,
     /// The permission or question on the card, since when, and whether the user put it away.
@@ -55,6 +57,7 @@ impl ClaudeState {
             list: Sessions::default(),
             told: None,
             told_timer: slint::Timer::default(),
+            rest_timer: slint::Timer::default(),
             listed: false,
             card: None,
             away: false,
@@ -102,7 +105,19 @@ impl Ctx {
                 });
             }
         }
+        self.claude_rest();
         self.claude_sync();
+    }
+
+    fn claude_rest(&self) {
+        let mut st = self.claude.borrow_mut();
+        let Some(ms) = st.list.rest(now_ms()) else { return st.rest_timer.stop() };
+        st.rest_timer.start(slint::TimerMode::SingleShot, Duration::from_millis(ms.max(1) as u64), || {
+            with_ctx(|ctx| {
+                ctx.claude_rest();
+                ctx.claude_sync();
+            });
+        });
     }
 
     /// Brings the bubble and its panel in line with the sessions.
@@ -483,6 +498,7 @@ fn fill(st: &mut ClaudeState) {
                 Phase::Ask(..) => say!("izin bekliyor", "needs permission").into(),
                 Phase::Question(..) => say!("sorusu var", "has a question").into(),
                 Phase::Failed(why) => why.into(),
+                _ if s.behind() => sayf!("arka planda · {}", "in background · {}", s.time(now)).into(),
                 _ => SharedString::from(s.time(now)),
             },
         })

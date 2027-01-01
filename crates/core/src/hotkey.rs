@@ -9,31 +9,58 @@ use crate::settings::Settings;
 use crate::say;
 
 /// A system-wide shortcut of the island, always Ctrl+Alt+<key>.
+///
+/// Ctrl+Alt is AltGr on a Turkish keyboard, so a letter that writes something with AltGr there
+/// (Q `@`, E `€`, T `₺`, A `æ`, S `ß`) is not to be taken; the user chose S knowing that.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Hotkey {
-    /// Ctrl+Alt+N: pin the panel open / unpin it (Electron's only global shortcut).
+    /// Pin the panel open / unpin it (Electron's only global shortcut).
     Pin,
-    /// Ctrl+Alt+M: open the notes page on a new note (new in the Rust version; N was taken by
-    /// the pin, so the user picked M).
+    /// Open the notes page on a new note (N was taken by the pin, so the user picked M).
     QuickNote,
-    /// Ctrl+Alt+S: search for a song (once Spotify is connected).
+    /// Search for a song (once Spotify is connected).
     Song,
-    /// Ctrl+Alt+K: the command bar.
+    /// The command bar.
     Command,
+    /// The clipboard history.
+    Clipboard,
+    /// Read the text in a part of the screen.
+    CaptureText,
+    /// Pick a colour from the screen.
+    PickColor,
+    /// Do not disturb, on or off.
+    Dnd,
+    /// The command bar for one thing: a new reminder.
+    Reminder,
+    /// The translation page.
+    Translate,
+    /// The timer page.
+    Timer,
+    /// The file shelf.
+    Shelf,
 }
 
 impl Hotkey {
-    pub const ALL: [Hotkey; 4] = [Hotkey::Pin, Hotkey::QuickNote, Hotkey::Song, Hotkey::Command];
+    /// In the order of the settings page.
+    pub const ALL: [Hotkey; 12] = [
+        Hotkey::Command,
+        Hotkey::Clipboard,
+        Hotkey::CaptureText,
+        Hotkey::PickColor,
+        Hotkey::Reminder,
+        Hotkey::QuickNote,
+        Hotkey::Translate,
+        Hotkey::Timer,
+        Hotkey::Shelf,
+        Hotkey::Song,
+        Hotkey::Dnd,
+        Hotkey::Pin,
+    ];
 
     /// The id given to RegisterHotKey and reported back by WM_HOTKEY. Must stay within
     /// 0x0000..=0xBFFF (the range Windows reserves for applications).
     pub fn id(self) -> i32 {
-        match self {
-            Hotkey::Pin => 1,
-            Hotkey::QuickNote => 2,
-            Hotkey::Song => 3,
-            Hotkey::Command => 4,
-        }
+        self as i32 + 1
     }
 
     pub fn from_id(id: i32) -> Option<Hotkey> {
@@ -47,6 +74,14 @@ impl Hotkey {
             Hotkey::QuickNote => b'M',
             Hotkey::Song => b'S',
             Hotkey::Command => b'K',
+            Hotkey::Clipboard => b'V',
+            Hotkey::CaptureText => b'O',
+            Hotkey::PickColor => b'R',
+            Hotkey::Dnd => b'D',
+            Hotkey::Reminder => b'H',
+            Hotkey::Translate => b'C',
+            Hotkey::Timer => b'Z',
+            Hotkey::Shelf => b'F',
         }
     }
 
@@ -55,21 +90,74 @@ impl Hotkey {
         format!("Ctrl+Alt+{}", self.key() as char)
     }
 
+    /// What it does, for the settings page.
+    pub fn title(self) -> &'static str {
+        match self {
+            Hotkey::Pin => say!("Paneli açık tut", "Keep the panel open"),
+            Hotkey::QuickNote => say!("Yeni not", "New note"),
+            Hotkey::Song => say!("Şarkı ara", "Find a song"),
+            Hotkey::Command => say!("Komut çubuğu", "Command bar"),
+            Hotkey::Clipboard => say!("Pano geçmişi", "Clipboard"),
+            Hotkey::CaptureText => say!("Ekrandan metin al", "Text from screen"),
+            Hotkey::PickColor => say!("Ekrandan renk seç", "Pick a colour"),
+            Hotkey::Dnd => say!("Rahatsız etme", "Do not disturb"),
+            Hotkey::Reminder => say!("Yeni hatırlatma", "New reminder"),
+            Hotkey::Translate => say!("Çeviri", "Translation"),
+            Hotkey::Timer => say!("Zamanlayıcı", "Timer"),
+            Hotkey::Shelf => say!("Dosya rafı", "File shelf"),
+        }
+    }
+
+    /// Its name in `settings.keysOff`. The two that had a switch of their own before that list
+    /// keep it (`quickNoteKey`, `commandKey`).
+    fn name(self) -> &'static str {
+        match self {
+            Hotkey::Pin => "pin",
+            Hotkey::QuickNote => "note",
+            Hotkey::Song => "song",
+            Hotkey::Command => "command",
+            Hotkey::Clipboard => "clipboard",
+            Hotkey::CaptureText => "ocr",
+            Hotkey::PickColor => "pick",
+            Hotkey::Dnd => "dnd",
+            Hotkey::Reminder => "remind",
+            Hotkey::Translate => "translate",
+            Hotkey::Timer => "timer",
+            Hotkey::Shelf => "shelf",
+        }
+    }
+
     /// Bit of this shortcut in a "registered" mask.
-    pub fn bit(self) -> u8 {
+    pub fn bit(self) -> u16 {
         1 << (self.id() - 1)
     }
 
-    /// Whether the settings want the shortcut registered. The pin has no switch (Electron
-    /// registered it unconditionally); the quick note has `settings.quickNoteKey`; the song
-    /// search comes with the Spotify connection (`spotify`).
-    pub fn wanted(self, s: &Settings, spotify: bool) -> bool {
+    /// Its switch in the settings.
+    pub fn on(self, s: &Settings) -> bool {
         match self {
-            Hotkey::Pin => true,
             Hotkey::Command => s.command_key,
             Hotkey::QuickNote => s.quick_note_key,
-            Hotkey::Song => spotify,
+            _ => !s.keys_off.iter().any(|k| k == self.name()),
         }
+    }
+
+    pub fn set_on(self, s: &mut Settings, on: bool) {
+        match self {
+            Hotkey::Command => s.command_key = on,
+            Hotkey::QuickNote => s.quick_note_key = on,
+            _ => {
+                s.keys_off.retain(|k| k != self.name());
+                if !on {
+                    s.keys_off.push(self.name().into());
+                }
+            }
+        }
+    }
+
+    /// Whether it is to be registered: its switch is on, and for the song search Spotify is
+    /// connected (`spotify`).
+    pub fn wanted(self, s: &Settings, spotify: bool) -> bool {
+        self.on(s) && (self != Hotkey::Song || spotify)
     }
 }
 
@@ -117,7 +205,14 @@ mod tests {
         }
         assert_eq!(Hotkey::from_id(0), None);
         assert_eq!(Hotkey::from_id(99), None);
-        assert_ne!(Hotkey::Pin.bit(), Hotkey::QuickNote.bit());
+        // One bit each, one letter each, and none that writes something with AltGr (but S).
+        let bits = Hotkey::ALL.iter().fold(0, |a, h| a | h.bit());
+        assert_eq!(bits.count_ones() as usize, Hotkey::ALL.len());
+        let mut keys: Vec<u8> = Hotkey::ALL.iter().map(|h| h.key()).collect();
+        assert!(keys.iter().all(|k| !b"QETAI".contains(k)));
+        keys.sort();
+        keys.dedup();
+        assert_eq!(keys.len(), Hotkey::ALL.len());
     }
 
     #[test]
@@ -128,18 +223,19 @@ mod tests {
     }
 
     #[test]
-    fn quick_note_follows_its_switch_pin_is_always_on() {
+    fn every_shortcut_follows_its_switch() {
         let mut s = Settings::default();
-        assert!(Hotkey::Pin.wanted(&s, false));
-        assert!(Hotkey::QuickNote.wanted(&s, false), "on by default");
-        assert!(!Hotkey::Song.wanted(&s, false));
-        assert!(Hotkey::Song.wanted(&s, true));
-        s.quick_note_key = false;
-        assert!(Hotkey::Pin.wanted(&s, true));
-        assert!(!Hotkey::QuickNote.wanted(&s, true));
-        assert!(Hotkey::Command.wanted(&s, false));
-        s.command_key = false;
-        assert!(!Hotkey::Command.wanted(&s, false));
+        assert!(!Hotkey::Song.wanted(&s, false) && Hotkey::Song.wanted(&s, true));
+        for h in Hotkey::ALL {
+            assert!(h.on(&s), "{h:?} is on by default");
+            h.set_on(&mut s, false);
+            h.set_on(&mut s, false);
+            assert!(!h.wanted(&s, true), "{h:?}");
+            // The others stay.
+            assert_eq!(Hotkey::ALL.iter().filter(|o| o.on(&s)).count(), Hotkey::ALL.len() - 1);
+            h.set_on(&mut s, true);
+            assert!(h.wanted(&s, true) && s.keys_off.is_empty());
+        }
     }
 
     #[test]

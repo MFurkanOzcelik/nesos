@@ -18,32 +18,43 @@ Windows için. Müziğin, bildirimlerin, panon, telefonun<br>ve sık kullandığ
 
 İlk sürüm Electron ile yazılmıştı. Nesos 1.4, Rust ile sıfırdan yazıldı; içinde tarayıcı motoru yok.
 
-<sub>Aynı bilgisayarda aynı yöntemle ölçüldü: özel bellek (private bytes), ada kapalı, açılıştan 15 saniye sonra. Electron 1.3.0: 175 MB, yardımcı süreci hariç. Nesos 1.4.0: beş ölçümde 8,9–9,5 MB. Sayfaları açıp kullandıkça bu değer birkaç MB artar.</sub>
+<sub>Aynı bilgisayarda aynı yöntemle ölçüldü: özel bellek (private bytes), ada kapalı, açılıştan 15 saniye sonra. Electron 1.3.0: 175 MB, yardımcı süreci hariç. Nesos 1.4.0: beş ölçümde 8,9–9,5 MB, 1.5.0: üç ölçümde 9,4–9,7 MB. Sayfaları açıp kullandıkça bu değer birkaç MB artar.</sub>
 
 ## Neler yapar
 
 <img src="docs/media/tiles.tr.svg" width="100%" alt="Altı kutucuk: müzik, eşzamanlı sözler, zamanlayıcı, pano geçmişi, telefon bağlantısı ve Claude durumu.">
 
-**Kapalıyken** saat, pil ve çalan şarkı görünür. Bildirim, indirme, kulaklık, ses ve parlaklık değişimi, kamera ve mikrofon kullanımı adada kısa süre belirir.
+**Kapalıyken** saat, pil ve çalan şarkı görünür. Bildirim, indirme, kulaklık, ses ve parlaklık değişimi, kamera ve mikrofon kullanımı adada kısa süre belirir. Bildirimle gelen giriş kodunu oradan kopyala; adanın üstünde tekerleği çevir, ses değişsin.
 
 **Üstüne gelince** açılır:
 
 - **Müzik:** çalan uygulamayı yönet, sözleri takip et, oynatıcılar arasında geç. Spotify Premium'un varsa bir kez bağla, şarkıyı adadan arayıp çal.
-- **Komut çubuğu:** `10 dk çay`, `yarın 15:00 dişçi` ya da bir uygulama adı yaz. Yapay zekâ kullanmaz, yazdığın bilgisayarından çıkmaz.
-- **Pano ve ekran görüntüsü:** geçmişte ara, sabitle; ekran görüntüsünden metni al ya da telefonuna gönder.
+- **Komut çubuğu:** `10 dk çay`, `yarın 15:00 dişçi` ya da bir uygulama adı yaz. Tarih de hesaplar: `bugün + 90`. Yapay zekâ kullanmaz; yazdığın, **Web’de ara** satırını seçmedikçe bilgisayarından çıkmaz.
+- **Pano ve ekran görüntüsü:** geçmişte ara, türüne göre süz, sabitle; ekran görüntüsünden metni al ya da telefonuna gönder.
 - **Telefon:** QR kodu okut, dosya ve mesaj gönder. Telefona uygulama kurulmaz.
-- **Hatırlatma:** adaya bir bağlantı ya da dosya bırak, seçtiğin saatte geri gelsin.
+- **Hatırlatma:** ne hatırlatılacağını yaz ya da adaya bir bağlantı, dosya bırak; seçtiğin saatte geri gelsin.
 - **Claude Code:** hangi oturum çalışıyor gör, izinleri ve soruları adadan yanıtla.
-- **Araçlar:** notlar, takvim, hava durumu, çeviri, döviz, hesap makinesi, QR kodu, renk seçici, metin yakalama, dosya rafı, uygulama başına ses, sistem izleyici ve hızlı başlat.
+- **Takvim:** etkinlikten önce hatırlatır; görüntülü görüşmeyse **Katıl** düğmesi çıkar (Meet, Zoom, Teams ve diğerleri).
+- **Araçlar:** notlar ve yapılacaklar, takvim, hava durumu, çeviri, döviz ve altın, hesap makinesi, bağlantı ya da Wi-Fi için QR kodu, metin araçları, renk seçici, metin yakalama, dosya rafı, uygulama başına ses, sistem izleyici ve hızlı başlat.
 
-Kutucukları taşıyabilir, boyutlandırabilir ve gizleyebilir, adanın kendisi için dört boyuttan birini seçebilirsin. Koyu ve açık tema var; vurgu rengi Windows'tan ya da duvar kâğıdından gelebilir. [Smooth](https://github.com/fursonek/smooth) kullanıyorsan ada onun görünümüne uyar.
+Kutucukları taşıyabilir, boyutlandırabilir ve gizleyebilir, adanın kendisi için dört boyuttan birini seçebilirsin. Camın saydamlığını ve hareketin hızını da sen belirlersin. Koyu ve açık tema var; vurgu rengi Windows'tan ya da duvar kâğıdından gelebilir.
 
 | Kısayol | Ne yapar |
 |---|---|
 | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>K</kbd> | Komut çubuğu |
+| <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>V</kbd> | Pano geçmişi |
+| <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>O</kbd> | Ekranın bir bölümündeki metni al |
+| <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>R</kbd> | Ekrandan renk seç |
+| <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>H</kbd> | Yeni hatırlatma |
 | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>M</kbd> | Yeni not |
-| <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>N</kbd> | Paneli açık tut |
+| <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>C</kbd> | Çeviri |
+| <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Z</kbd> | Zamanlayıcı |
+| <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>F</kbd> | Dosya rafı |
 | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>S</kbd> | Şarkı ara (Spotify bağlıysa) |
+| <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>D</kbd> | Rahatsız etmeyi aç ya da kapat |
+| <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>N</kbd> | Paneli açık tut |
+
+Her biri ayarlardan tek tek kapatılabilir.
 
 ## Kurulum
 
@@ -73,10 +84,11 @@ Telefon bağlantısı yalnız kendi ağında çalışır ve uçtan uca şifrelid
 | Otomatik konum | [ipwho.is](https://ipwho.is), yedeği [GeoJS](https://www.geojs.io) | IP adresin; şehir seçersen kullanılmaz |
 | Şarkı sözleri (başta kapalı) | [LRCLIB](https://lrclib.net) | Şarkının adı, sanatçısı ve süresi |
 | Şarkı arama (bağlarsan) | [Spotify](https://developer.spotify.com) | Aradığın kelimeler ve çalma komutları |
-| Döviz | [ExchangeRate-API](https://www.exchangerate-api.com) | Yalnız günlük kur isteği |
+| Döviz | [ExchangeRate-API](https://www.exchangerate-api.com), altın ve günlük değişim için [currency-api](https://github.com/fawazahmed0/exchange-api) (jsDelivr) | Yalnız günlük kur isteği |
 | Çeviri | Google Çeviri, [MyMemory](https://mymemory.translated.net) | Çevirdiğin metin |
 | Takvim bağlantıları | Eklediğin bağlantının sunucusu | Takvim isteği |
 | Hızlı başlat simgeleri | Eklediğin sitenin kendisi | Sayfa ve simge isteği |
+| Komut çubuğunun web satırı | Google ya da adını yazdığın site, tarayıcında | O satırı seçersen yazdığın kelimeler |
 | Güncelleme | GitHub | Sürüm ve indirme isteği |
 
 Claude durumu açılınca Claude Code'un ayar dosyasına kancalar eklenir. Bu kancalar yalnız kendi bilgisayarındaki Nesos'a haber verir.

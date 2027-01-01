@@ -13,6 +13,7 @@ pub mod grid;
 pub mod hotkey;
 pub mod lang;
 pub mod launch;
+pub mod look;
 pub mod mixer;
 pub mod notes;
 pub mod notif;

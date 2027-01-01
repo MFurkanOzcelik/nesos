@@ -20,7 +20,7 @@ checksum = "366ffbaa4442f4684d91e2cd7c5ea7c4ed8add41959a31447066e279e432b618"
 
 [[package]]
 name = "adacik"
-version = "1.4.0"
+version = "1.5.0"
 dependencies = [
  "adacik-core",
  "adacik-net",
@@ -31,7 +31,7 @@ dependencies = [
 
 [[package]]
 name = "adacik-core"
-version = "1.4.0"
+version = "1.5.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -39,7 +39,7 @@ dependencies = [
 
 [[package]]
 name = "adacik-net"
-version = "1.4.0"
+version = "1.5.0"
 dependencies = [
  "adacik-core",
  "serde_json",
@@ -48,7 +48,7 @@ dependencies = [
 
 [[package]]
 name = "adacik-phone"
-version = "1.4.0"
+version = "1.5.0"
 dependencies = [
  "adacik-core",
  "crypto_secretbox",
@@ -58,7 +58,7 @@ dependencies = [
 
 [[package]]
 name = "adacik-tools"
-version = "1.4.0"
+version = "1.5.0"
 dependencies = [
  "adacik-core",
  "qrcodegen",
@@ -66,7 +66,7 @@ dependencies = [
 
 [[package]]
 name = "adacik-ui"
-version = "1.4.0"
+version = "1.5.0"
 dependencies = [
  "adacik-core",
  "adacik-net",
@@ -79,7 +79,7 @@ dependencies = [
 
 [[package]]
 name = "adacik-win"
-version = "1.4.0"
+version = "1.5.0"
 dependencies = [
  "adacik-core",
  "windows 0.101.0",

@@ -9,10 +9,10 @@
 
 use std::ffi::c_void;
 
-use adacik_core::sysmon::{CpuTimes, NetBytes, Proc};
+use adacik_core::sysmon::{CpuTimes, Drive, NetBytes, Proc};
 use windows_sys::Win32::Foundation::FILETIME;
 use windows_sys::Win32::NetworkManagement::IpHelper::{FreeMibTable, GetIfTable2, MIB_IF_TABLE2};
-use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+use windows_sys::Win32::Storage::FileSystem::{GetDiskFreeSpaceExW, GetDriveTypeW, GetLogicalDrives};
 use windows_sys::Win32::System::SystemInformation::{
     GetTickCount64, GlobalMemoryStatusEx, MEMORYSTATUSEX,
 };
@@ -61,16 +61,30 @@ pub fn memory() -> (u64, u64) {
     }
 }
 
-/// Size and free space (for this user, like `statfs` `bavail`) of the system drive.
-pub fn system_disk() -> (u64, u64) {
-    let drive = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into());
-    let root: Vec<u16> = format!("{drive}\\").encode_utf16().chain(Some(0)).collect();
-    let (mut avail, mut total, mut free) = (0u64, 0u64, 0u64);
-    // SAFETY: NUL-terminated path, three out-pointers to live locals.
-    if unsafe { GetDiskFreeSpaceExW(root.as_ptr(), &mut avail, &mut total, &mut free) } == 0 {
-        return (0, 0);
-    }
-    (total, avail)
+/// The built-in drives with their size and free space (for this user, like `statfs` `bavail`), the
+/// system's first. Only fixed ones: asking an empty card reader or a lost network share can take
+/// seconds.
+pub fn drives() -> Vec<Drive> {
+    const DRIVE_FIXED: u32 = 3;
+    let system = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into());
+    // SAFETY: plain query.
+    let there = unsafe { GetLogicalDrives() };
+    let mut out: Vec<Drive> = (0..26u8)
+        .filter(|i| there >> i & 1 == 1)
+        .filter_map(|i| {
+            let name = format!("{}:", (b'A' + i) as char);
+            let root: Vec<u16> = format!("{name}\\").encode_utf16().chain(Some(0)).collect();
+            let (mut free, mut total, mut all_free) = (0u64, 0u64, 0u64);
+            // SAFETY: NUL-terminated path, three out-pointers to live locals.
+            let ok = unsafe {
+                GetDriveTypeW(root.as_ptr()) == DRIVE_FIXED
+                    && GetDiskFreeSpaceExW(root.as_ptr(), &mut free, &mut total, &mut all_free) != 0
+            };
+            (ok && total > 0).then_some(Drive { name, total, free })
+        })
+        .collect();
+    out.sort_by_key(|d| !d.name.eq_ignore_ascii_case(&system));
+    out
 }
 
 /// Bytes received and sent since boot on the hardware network adapters (`netstat -e`'s totals).
@@ -100,7 +114,7 @@ pub fn net_bytes(at_ms: u64) -> Option<NetBytes> {
     }
 }
 
-// SYSTEM_PROCESS_INFORMATION up to WorkingSetSize, as ntdll lays it out (the SDK's winternl.h
+// SYSTEM_PROCESS_INFORMATION up to the process id, as ntdll lays it out (the SDK's winternl.h
 // hides most of it in Reserved fields; layout from the WDK / phnt).
 #[repr(C)]
 struct SpiHead {
@@ -118,15 +132,6 @@ struct SpiHead {
     name_buf: *const u16,
     base_priority: i32,
     pid: usize,
-    parent_pid: usize,
-    handles: u32,
-    session: u32,
-    key: usize,
-    peak_vsize: usize,
-    vsize: usize,
-    page_faults: u32,
-    peak_ws: usize,
-    ws: usize,
 }
 
 type NtQuerySystemInformation =
@@ -135,7 +140,7 @@ type NtQuerySystemInformation =
 const SYSTEM_PROCESS_INFORMATION: u32 = 5;
 const STATUS_INFO_LENGTH_MISMATCH: i32 = 0xC000_0004_u32 as i32;
 
-/// Every running process: name, working set, processor time. One snapshot of the kernel's
+/// Every running process: name, its own memory, processor time. One snapshot of the kernel's
 /// process list (no process is opened); the buffer is freed before returning. The idle process
 /// (pid 0) is left out: `Get-Process` reports no processor time for it either, and its idle time
 /// would top the list.
@@ -188,7 +193,8 @@ pub fn processes() -> Vec<Proc> {
             };
             out.push(Proc {
                 name,
-                mem: e.ws as u64,
+                pid: e.pid as u32,
+                mem: e.ws_private.max(0) as u64,
                 time: (e.user_time.max(0) + e.kernel_time.max(0)) as u64,
             });
         }

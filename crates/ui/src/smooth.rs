@@ -1,13 +1,11 @@
-//! Living next to the Smooth shell (core::smooth): its look on our island, and not showing twice
-//! what it already shows.
+//! Living next to the Smooth shell (core::smooth): not showing twice what it already shows.
 
 use std::cell::RefCell;
 use std::time::Duration;
 
-use adacik_core::settings::Settings;
-use adacik_core::smooth::{Smooth, size_factor};
+use adacik_core::smooth::{Smooth, adopt};
 
-use crate::{Ctx, apply_appearance, with_ctx};
+use crate::{Ctx, with_ctx};
 
 thread_local! {
     /// Smooth's settings as last read; `None` while it is not installed.
@@ -32,9 +30,19 @@ fn read() -> Option<Smooth> {
     adacik_win::smooth_config().map(|t| Smooth::parse(&t))
 }
 
-/// Reads Smooth's settings and follows their changes. Before the first `apply_appearance`.
-pub(crate) fn start() {
-    SMOOTH.with(|s| *s.borrow_mut() = read());
+/// Reads Smooth's settings and follows their changes. Before the first `apply_settings`.
+pub(crate) fn start(ctx: &Ctx) {
+    let text = adacik_win::smooth_config();
+    SMOOTH.with(|s| *s.borrow_mut() = text.as_deref().map(Smooth::parse));
+    if ctx.settings.borrow().followed_smooth {
+        // Also saved when Smooth is gone by now, so that the old key leaves the file either way.
+        ctx.update_settings(|s| {
+            s.followed_smooth = false;
+            if let Some(t) = &text {
+                adopt(t, s);
+            }
+        });
+    }
     adacik_win::watch_smooth(|| {
         // Err: the event loop is gone.
         let _ = slint::invoke_from_event_loop(|| {
@@ -51,12 +59,7 @@ fn reread() {
     }
     SMOOTH.with(|s| *s.borrow_mut() = Some(new));
     with_ctx(|ctx| {
-        if let Some(ui) = ctx.ui.upgrade() {
-            apply_appearance(&ui, &ctx.settings.borrow());
-            ctx.rescale(&ui);
-            ctx.prefs_paint(&ui);
-        }
-        // Its Do Not Disturb may have changed with it.
+        // Its Do Not Disturb may have changed.
         ctx.refresh_closed();
         ctx.paint_notifs_if_shown();
     });
@@ -64,17 +67,6 @@ fn reread() {
 
 pub(crate) fn installed() -> bool {
     SMOOTH.with(|s| s.borrow().is_some())
-}
-
-/// The look to take over: Smooth is installed and "Görünümü Smooth'tan al" is on.
-pub(crate) fn look(s: &Settings) -> Option<Smooth> {
-    if s.smooth_look { SMOOTH.with(|x| x.borrow().clone()) } else { None }
-}
-
-/// How large the island is drawn, on top of Windows' own scale: Smooth's size while its look is
-/// taken over, our own setting otherwise.
-pub(crate) fn size(s: &Settings) -> f64 {
-    look(s).map_or_else(|| size_factor(&s.island_size), |l| l.size)
 }
 
 impl Ctx {

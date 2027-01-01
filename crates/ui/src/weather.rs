@@ -6,7 +6,7 @@
 //! thread fetches it. While the home grid stays open the card asks again every 10 minutes (the
 //! reference's `every(upd, 10 * 60e3)`), so a panel left open does not go stale; that timer runs
 //! only while the grid is open and the screen is on and unlocked, never while closed, locked or
-//! asleep. Offline, a request simply fails and the cached forecast stays on screen.
+//! asleep. The page does the same, so its "now" stays now. Offline, a request simply fails and the cached forecast stays on screen.
 //!
 //! The icons are small SVGs built here (app.js wxIcon) and rasterised by Slint at their display
 //! size; they live only while the panel is open.
@@ -15,11 +15,12 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use adacik_core::event::{Command, Patch};
-use adacik_core::weather::{self as wx, Cache, Loc, Place, WeatherData};
+use adacik_core::calendar::{civil_from_days, key_days};
+use adacik_core::weather::{self as wx, Cache, Hour, Loc, Outlook, Place, RAIN_SHOWN, WeatherData, outlook};
 use adacik_net::WeatherJob;
 use slint::{ComponentHandle, Image, ModelRc, SharedString, VecModel};
 
-use crate::{Ctx, Island, Theme, Wx, WxDay, WxPlace, now_ms, with_ctx};
+use crate::{Ctx, Island, Rest, Theme, Wx, WxDay, WxHour, WxPlace, now_ms, with_ctx};
 use adacik_core::{lang, say, sayf};
 
 /// app.js vGrid: `every(upd, 10 * 60e3)` while the grid (and its card) is on screen.
@@ -55,11 +56,15 @@ pub(crate) struct WxState {
     /// The search field as last typed, and the places it found.
     q: String,
     places: Vec<Place>,
+    /// The page's chart: which day (0 = today), its hours and the first one's hour of the day.
+    day: usize,
+    hours: Vec<Hour>,
+    first: usize,
 }
 
 impl WxState {
     pub(crate) fn new(cache: Cache) -> WxState {
-        WxState { cache, shown: Shown::Loading, busy: false, again: false, after: None, q: String::new(), places: Vec::new() }
+        WxState { cache, shown: Shown::Loading, busy: false, again: false, after: None, q: String::new(), places: Vec::new(), day: 0, hours: Vec::new(), first: 0 }
     }
 }
 
@@ -103,31 +108,17 @@ fn deg(t: Option<f64>) -> String {
     }
 }
 
-/// A number as JS prints it (`'%' + d.rain`).
-fn js_num(v: f64) -> String {
-    if v.fract() == 0.0 && v.abs() < 1e15 { format!("{}", v as i64) } else { format!("{v}") }
-}
-
-/// Days since 1970-01-01 of a proleptic Gregorian date (Howard Hinnant's days_from_civil).
-fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
-    let y = if m <= 2 { y - 1 } else { y };
-    let era = y.div_euclid(400);
-    let yoe = y - era * 400;
-    let doy = (153 * (m + if m > 2 { -3 } else { 9 }) + 2) / 5 + d - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146_097 + doe - 719_468
-}
-
 /// `new Date(date + 'T12:00').toLocaleDateString('tr-TR', { weekday: 'short' })`.
 fn weekday_short(date: &str) -> String {
-    let mut it = date.split('-').map(|p| p.parse::<i64>().ok());
-    let (Some(Some(y)), Some(Some(m)), Some(Some(d))) = (it.next(), it.next(), it.next()) else {
-        return String::new();
-    };
-    if !(1..=12).contains(&m) || !(1..=31).contains(&d) {
-        return String::new();
-    }
-    lang::weekday_short((days_from_civil(y, m, d) + 4).rem_euclid(7) as usize).into()
+    key_days(date).map(|d| lang::weekday_short((d + 4).rem_euclid(7) as usize).into()).unwrap_or_default()
+}
+
+/// "Cumartesi, 2 Ocak".
+fn long_date(date: &str) -> String {
+    let Some(d) = key_days(date) else { return String::new() };
+    let (_, m, day) = civil_from_days(d);
+    let (week, month) = (lang::weekday((d + 4).rem_euclid(7) as usize), lang::month(m as usize));
+    sayf!("{week}, {day} {month}", "{week}, {month} {day}")
 }
 
 /// app.js wxIcon as an SVG document (26-unit box). Cloud, moon, fog and snow take the theme's
@@ -197,32 +188,157 @@ fn icon(code: Option<i64>, day: bool, dark: bool) -> Image {
     Image::load_from_svg_data(icon_svg(code, day, dark).as_bytes()).unwrap_or_default()
 }
 
-/// The six day rows of vWeather: name, icon, rain chance (from 20 %), low / high and the bar's
-/// insets on the week's range.
-fn day_rows(d: &WeatherData, dark: bool) -> Vec<WxDay> {
-    let lo = d.days.iter().filter_map(|x| x.min).fold(f64::INFINITY, f64::min);
-    let hi = d.days.iter().filter_map(|x| x.max).fold(f64::NEG_INFINITY, f64::max);
-    let span = (hi - lo).max(1.0);
-    d.days
-        .iter()
-        .enumerate()
-        .map(|(i, x)| WxDay {
-            name: if i == 0 { say!("Bugün", "Today").into() } else { weekday_short(&x.date).into() },
-            icon: icon(x.code, true, dark),
-            rain: match x.rain {
-                Some(r) if r >= 20.0 => lang::percent(js_num(r)).into(),
-                _ => SharedString::new(),
-            },
-            lo: deg(x.min).into(),
-            hi: deg(x.max).into(),
-            a: x.min.map_or(0.0, |m| ((m - lo) / span) as f32),
-            b: x.max.map_or(0.0, |m| ((hi - m) / span) as f32),
+/// The days shown as tabs.
+const DAYS: usize = 6;
+
+/// The tabs, from today on.
+fn day_tabs(d: &WeatherData, today: usize, now: i64, dark: bool) -> Vec<WxDay> {
+    (today..d.days.len().min(today + DAYS))
+        .map(|i| {
+            let o = d.day(i, now);
+            WxDay {
+                name: if i == today { say!("Bugün", "Today").into() } else { weekday_short(&d.days[i].date).into() },
+                icon: icon(o.sky, o.day, dark),
+                rain: o.rain.filter(|&r| r >= RAIN_SHOWN).map_or(SharedString::new(), |r| lang::percent(round_js(r)).into()),
+                lo: deg(o.lo).into(),
+                hi: deg(o.hi).into(),
+                said: said(&if i == today { say!("Bugün", "Today").into() } else { long_date(&d.days[i].date) }, &o).into(),
+            }
         })
         .collect()
 }
 
+/// "6°", or "6° / 9°" (a dash would read as a minus) when they differ as written.
+fn span_text(lo: Option<f64>, hi: Option<f64>) -> String {
+    let (lo, hi) = (deg(lo), deg(hi));
+    if lo == hi { lo } else { format!("{lo} / {hi}") }
+}
+
+/// "yağmur %45", "kar", "yağış beklenmiyor".
+fn rain_text(o: &Outlook) -> String {
+    let what = if o.snow() || (!o.wet() && o.hi.is_some_and(|t| t <= 0.0)) { say!("kar", "snow") } else { say!("yağmur", "rain") };
+    match o.rain {
+        Some(r) if r >= RAIN_SHOWN => format!("{what} {}", lang::percent(round_js(r))),
+        _ if o.wet() => what.into(),
+        _ => say!("yağış beklenmiyor", "no rain expected").into(),
+    }
+}
+
+/// A day or a range for a screen reader.
+fn said(name: &str, o: &Outlook) -> String {
+    format!("{name}: {}, {}, {}", wx_text(o.sky), span_text(o.lo, o.hi), rain_text(o))
+}
+
+fn wind_text(v: Option<f64>) -> String {
+    let n = v.filter(|v| v.is_finite()).map_or("–".to_string(), |v| round_js(v).to_string());
+    sayf!("{n} km/sa", "{n} km/h")
+}
+
+// The chart's drawing, in its own units; WxChart in lib.rs has the same numbers.
+const CHART_W: f64 = 444.0;
+const CHART_H: f64 = 112.0;
+/// Room left and right of the first and the last hour.
+const CHART_PAD: f64 = 20.0;
+/// Between them the curve, below it the bars of the chance of rain.
+const CURVE: (f64, f64) = (8.0, 72.0);
+const BAR_MAX: f64 = 30.0;
+/// A smaller chance has no bar.
+const BAR_FROM: f64 = 5.0;
+/// Where the curve ends when there are no bars below it.
+const CURVE_LOW: f64 = 98.0;
+/// A day whose temperatures hardly differ is a flat line, not a mountain.
+const SPAN_MIN: f64 = 6.0;
+
+/// One colour per temperature, the same on every day.
+fn heat(t: f64, dark: bool) -> String {
+    let stops: [(f64, [f64; 3]); 5] = if dark {
+        [(-5.0, [122.0, 150.0, 255.0]), (5.0, [92.0, 180.0, 255.0]), (12.0, [120.0, 208.0, 170.0]), (20.0, [255.0, 197.0, 61.0]), (30.0, [255.0, 122.0, 69.0])]
+    } else {
+        [(-5.0, [62.0, 84.0, 214.0]), (5.0, [20.0, 112.0, 200.0]), (12.0, [18.0, 128.0, 92.0]), (20.0, [172.0, 104.0, 0.0]), (30.0, [200.0, 62.0, 20.0])]
+    };
+    let at = stops.iter().rposition(|s| t >= s.0).unwrap_or(0).min(stops.len() - 2);
+    let ((a, from), (b, to)) = (stops[at], stops[at + 1]);
+    let k = ((t - a) / (b - a)).clamp(0.0, 1.0);
+    let c: Vec<u8> = (0..3).map(|i| (from[i] + (to[i] - from[i]) * k).round() as u8).collect();
+    format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2])
+}
+
+fn chart_x(i: usize, n: usize) -> f64 {
+    CHART_PAD + (CHART_W - 2.0 * CHART_PAD) * i as f64 / (n.max(2) - 1) as f64
+}
+
+/// The curve's point of every hour that has a temperature: (hour, x, y).
+fn chart_points(hours: &[Hour]) -> Vec<(usize, f64, f64)> {
+    let o = outlook(hours, false);
+    let (Some(lo), Some(hi)) = (o.lo, o.hi) else { return Vec::new() };
+    let span = (hi - lo).max(SPAN_MIN);
+    let top = (hi + lo + span) / 2.0;
+    let low = if o.rain.is_some_and(|r| r >= BAR_FROM) { CURVE.1 } else { CURVE_LOW };
+    let y = |t: f64| CURVE.0 + (top - t) / span * (low - CURVE.0);
+    hours.iter().enumerate().filter_map(|(i, h)| Some((i, chart_x(i, hours.len()), y(h.t?)))).collect()
+}
+
+fn chart_svg(hours: &[Hour], dark: bool) -> String {
+    let pts = chart_points(hours);
+    let mut bars = String::new();
+    for (i, h) in hours.iter().enumerate() {
+        let Some(r) = h.rain.filter(|&r| r >= BAR_FROM) else { continue };
+        let (x, high) = (chart_x(i, hours.len()), r.min(100.0) / 100.0 * BAR_MAX);
+        bars.push_str(&format!(r#"<rect x="{:.1}" y="{:.1}" width="11" height="{high:.1}" rx="{:.1}"/>"#, x - 5.5, CHART_H - high, (high / 2.0).min(3.0)));
+    }
+    let (mut path, mut stops) = (String::new(), String::new());
+    for (k, &(i, x, y)) in pts.iter().enumerate() {
+        if k == 0 {
+            path.push_str(&format!("M{x:.1} {y:.1}"));
+        } else {
+            // Catmull-Rom through the points
+            let p = |j: usize| (pts[j.min(pts.len() - 1)].1, pts[j.min(pts.len() - 1)].2);
+            let (a, b, c, d) = (p(k.saturating_sub(2)), p(k - 1), p(k), p(k + 1));
+            path.push_str(&format!(
+                "C{:.1} {:.1} {:.1} {:.1} {x:.1} {y:.1}",
+                b.0 + (c.0 - a.0) / 6.0,
+                b.1 + (c.1 - a.1) / 6.0,
+                c.0 - (d.0 - b.0) / 6.0,
+                c.1 - (d.1 - b.1) / 6.0
+            ));
+        }
+        let t = hours[i].t.unwrap_or_default();
+        stops.push_str(&format!(r#"<stop offset="{:.4}" stop-color="{}"/>"#, x / CHART_W, heat(t, dark)));
+    }
+    let rain = if dark { "#4aa3ff" } else { "#1f7fd6" };
+    format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {CHART_W} {CHART_H}" width="{CHART_W}" height="{CHART_H}" fill="none"><defs><linearGradient id="t" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="{CHART_W}" y2="0">{stops}</linearGradient></defs><g fill="{rain}" fill-opacity="0.6">{bars}</g><path d="{path}" stroke="url(#t)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>"##
+    )
+}
+
+/// The labels: temperature and time at every third hour, and the line at midnight.
+fn chart_labels(hours: &[Hour], first: usize, today: bool) -> Vec<WxHour> {
+    chart_points(hours)
+        .into_iter()
+        .filter(|&(i, ..)| i % 3 == 0 || (first + i) % 24 == 0)
+        .map(|(i, x, y)| WxHour {
+            i: i as i32,
+            temp: if i % 3 == 0 { deg(hours[i].t).into() } else { SharedString::new() },
+            time: match i {
+                0 if today => say!("Şimdi", "Now").into(),
+                _ if i % 3 == 0 => format!("{:02}", (first + i) % 24).into(),
+                _ => SharedString::new(),
+            },
+            x: (x / CHART_W) as f32,
+            y: (y / CHART_H) as f32,
+            midnight: i > 0 && (first + i) % 24 == 0,
+        })
+        .collect()
+}
+
+/// "18:00 – 21:00", "18:00", "Şimdi – 21:00".
+fn range_text(a: usize, b: usize, first: usize, today: bool) -> String {
+    let name = |i: usize| if i == 0 && today { say!("Şimdi", "Now").into() } else { format!("{:02}:00", (first + i) % 24) };
+    if a == b { name(a) } else { format!("{} – {}", name(a), name(b)) }
+}
+
 impl Ctx {
-    fn wx_save_settings(&self) {
+    pub(crate) fn wx_save_settings(&self) {
         let snapshot = Box::new(self.settings.borrow().clone());
         // Err only when the saver is gone, i.e. the app is shutting down.
         let _ = self.commands.send(Command::SaveSettings(snapshot));
@@ -234,16 +350,22 @@ impl Ctx {
             "" if self.settings.borrow().weather => {
                 self.paint_wx();
                 self.wx_get(false);
-                if self.screen_active.get() {
-                    self.wx_timer.start(slint::TimerMode::Repeated, REFRESH, || with_ctx(|c| c.wx_get(false)));
-                }
+                self.wx_repeat();
             }
             "weather" => {
+                self.wx.borrow_mut().day = 0;
                 self.paint_wx();
                 self.wx_get(false);
+                self.wx_repeat();
             }
             "fx" => self.fx_enter(),
             _ => {}
+        }
+    }
+
+    fn wx_repeat(&self) {
+        if self.screen_active.get() {
+            self.wx_timer.start(slint::TimerMode::Repeated, REFRESH, || with_ctx(|c| c.wx_get(false)));
         }
     }
 
@@ -255,12 +377,16 @@ impl Ctx {
             let mut w = self.wx.borrow_mut();
             w.q.clear();
             w.places.clear();
+            w.hours = Vec::new();
         }
         if let Some(ui) = self.ui.upgrade() {
             let g = ui.global::<Wx>();
             g.set_days(ModelRc::default());
+            g.set_hours(ModelRc::default());
+            g.set_chart(Image::default());
             g.set_places(ModelRc::default());
             g.set_res(0);
+            g.set_searching(false);
         }
         self.fx_leave();
     }
@@ -279,6 +405,9 @@ impl Ctx {
         let Some(ui) = self.ui.upgrade() else { return };
         if self.open.get() && ui.get_mounted() && ui.get_view().is_empty() {
             self.enter_net_view("");
+        } else if self.open.get() && ui.get_mounted() && ui.get_view() == "weather" {
+            self.wx_get(false);
+            self.wx_repeat();
         }
     }
 
@@ -356,9 +485,46 @@ impl Ctx {
         }
     }
 
-    /// Hands the forecast (or the loading / error state) to the card and the page.
+    /// Weather for the bubble beside the resting island, whose refresh runs only while it is there
+    /// (`on`): every [`REFRESH`], like the card's, which asks the network when [`wx::TTL_MS`] is over.
+    pub(crate) fn rest_weather(&self, on: bool) {
+        // The setting or the theme may have changed.
+        if let Some(ui) = self.ui.upgrade() {
+            self.paint_rest_wx(&ui);
+        }
+        if !on {
+            self.side.wx_timer.stop();
+        } else if !self.side.wx_timer.running() {
+            self.side.wx_timer.start(slint::TimerMode::Repeated, REFRESH, || with_ctx(|c| c.wx_get(false)));
+            self.wx_get(false);
+        }
+    }
+
+    /// Temperature and sky now; nothing without a forecast that reaches today.
+    fn paint_rest_wx(&self, ui: &Island) {
+        let g = ui.global::<Rest>();
+        let now = now_ms();
+        let w = self.wx.borrow();
+        let cur = w.cache.data.as_ref().filter(|d| self.settings.borrow().rest_weather && d.today(now).is_some()).map(|d| d.now(now));
+        let Some(cur) = cur.filter(|c| c.t.is_some()) else {
+            self.side.sky.set(None);
+            g.set_icon(Image::default());
+            g.set_temp(SharedString::new());
+            g.set_cond(SharedString::new());
+            return;
+        };
+        let sky = (cur.code, cur.day, ui.global::<Theme>().get_dark());
+        if self.side.sky.replace(Some(sky)) != Some(sky) {
+            g.set_icon(icon(sky.0, sky.1, sky.2));
+        }
+        g.set_temp(deg(cur.t).into());
+        g.set_cond(wx_text(cur.code).into());
+    }
+
+    /// Hands the forecast (or the loading / error state) to the bubble, the card and the page.
     pub(crate) fn paint_wx(&self) {
         let Some(ui) = self.ui.upgrade() else { return };
+        self.paint_rest_wx(&ui);
         if !ui.get_mounted() {
             return;
         }
@@ -369,8 +535,11 @@ impl Ctx {
         }
         let dark = ui.global::<Theme>().get_dark();
         let g = ui.global::<Wx>();
+        let now = now_ms();
         let w = self.wx.borrow();
-        let data = match (w.shown, &w.cache.data) {
+        // A forecast that has run out (days without a connection) is none.
+        let data = w.cache.data.as_ref().and_then(|d| Some((d, d.today(now)?)));
+        let (data, today) = match (w.shown, data) {
             (Shown::Data, Some(d)) => d,
             (shown, _) => {
                 g.set_state(if shown == Shown::Loading { 0 } else { 1 });
@@ -380,21 +549,88 @@ impl Ctx {
                 return;
             }
         };
-        let today = data.days.first();
+        let cur = data.now(now);
+        let day = data.day(today, now);
         g.set_state(2);
-        g.set_icon(icon(data.cur.code, data.cur.day, dark));
-        g.set_temp(deg(data.cur.t).into());
-        g.set_cond(wx_text(data.cur.code).into());
+        g.set_icon(icon(cur.code, cur.day, dark));
+        g.set_temp(deg(cur.t).into());
+        g.set_cond(wx_text(cur.code).into());
         g.set_place(data.loc.name.as_str().into());
-        g.set_hilo(format!("↑{}  ↓{}", deg(today.and_then(|d| d.max)), deg(today.and_then(|d| d.min))).into());
-        let round = |v: Option<f64>| v.filter(|v| v.is_finite()).map_or("–".to_string(), |v| round_js(v).to_string());
-        g.set_feels(sayf!("Hissedilen {}", "Feels like {}", deg(data.cur.feels)).into());
-        g.set_hum(sayf!("Nem %{}", "Humidity {}%", round(data.cur.hum)).into());
-        g.set_wind(sayf!("Rüzgâr {} km/sa", "Wind {} km/h", round(data.cur.wind)).into());
-        g.set_hint(sayf!("{}{} · şehir ara", "{}{} · search a city", data.loc.name, if data.loc.auto { say!(" (otomatik)", " (automatic)") } else { "" }).into());
-        if page {
-            g.set_days(ModelRc::new(VecModel::from(day_rows(data, dark))));
+        g.set_hilo(format!("↑{}  ↓{}", deg(day.hi), deg(day.lo)).into());
+        if !page {
+            return;
         }
+        g.set_feels(deg(cur.feels).into());
+        g.set_hum(cur.hum.filter(|v| v.is_finite()).map_or("–".into(), |v| lang::percent(round_js(v))).into());
+        g.set_wind(wind_text(cur.wind).into());
+        let old = (now - data.at) / 3_600_000;
+        g.set_old(match old {
+            _ if !data.stale(now) => SharedString::new(),
+            h if h < 24 => sayf!("{h} saat önceki tahmin", "Forecast from {h} h ago").into(),
+            h => sayf!("{} gün önceki tahmin", "Forecast from {} d ago", h / 24).into(),
+        });
+        g.set_days(ModelRc::new(VecModel::from(day_tabs(data, today, now, dark))));
+        drop(w);
+        self.wx_chart(false);
+    }
+
+    /// The chart of the chosen day. The chosen hours stay when the same hours come again.
+    fn wx_chart(&self, other_day: bool) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        let g = ui.global::<Wx>();
+        let now = now_ms();
+        let mut w = self.wx.borrow_mut();
+        let Some((hours, first, day)) = w.cache.data.as_ref().and_then(|d| {
+            let today = d.today(now)?;
+            let day = w.day.min(d.days.len().min(today + DAYS) - today - 1);
+            let (hours, first) = d.hours_of(today + day, now);
+            Some((hours, first, day))
+        }) else {
+            return;
+        };
+        if other_day || (hours.len(), first, day) != (w.hours.len(), w.first, w.day) {
+            g.set_from(-1);
+            g.set_to(-1);
+        }
+        let dark = ui.global::<Theme>().get_dark();
+        g.set_day(day as i32);
+        g.set_count(hours.len() as i32);
+        g.set_chart(if hours.is_empty() {
+            Image::default()
+        } else {
+            Image::load_from_svg_data(chart_svg(&hours, dark).as_bytes()).unwrap_or_default()
+        });
+        g.set_hours(ModelRc::new(VecModel::from(chart_labels(&hours, first, day == 0))));
+        (w.hours, w.first, w.day) = (hours, first, day);
+        drop(w);
+        self.wx_sum();
+    }
+
+    /// The line over the chart: the chosen hours, or the whole of it.
+    fn wx_sum(&self) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        let g = ui.global::<Wx>();
+        let w = self.wx.borrow();
+        let Some(last) = w.hours.len().checked_sub(1) else { return };
+        let (a, b) = (g.get_from(), g.get_to());
+        let chosen = a >= 0 && b >= a;
+        let (a, b) = if chosen { (a as usize, (b as usize).min(last)) } else { (0, last) };
+        let o = outlook(&w.hours[a.min(b)..=b], !chosen);
+        let title = if chosen {
+            range_text(a, b, w.first, w.day == 0)
+        } else if w.day == 0 {
+            sayf!("Önümüzdeki {} saat", "Next {} hours", last + 1)
+        } else {
+            let date = w.cache.data.as_ref().and_then(|d| Some(d.days.get(d.today(now_ms())? + w.day)?.date.as_str()));
+            long_date(date.unwrap_or_default())
+        };
+        g.set_sum_said(sayf!("{}, rüzgâr {}", "{}, wind {}", said(&title, &o), wind_text(o.wind)).into());
+        g.set_sum_title(title.into());
+        g.set_sum_icon(if chosen { icon(o.sky, o.day, ui.global::<Theme>().get_dark()) } else { Image::default() });
+        g.set_sum_temp(span_text(o.lo, o.hi).into());
+        g.set_sum_rain(rain_text(&o).into());
+        g.set_sum_wet(o.wet() || o.rain.is_some_and(|r| r >= RAIN_SHOWN));
+        g.set_sum_wind(sayf!("rüzgâr {}", "wind {}", wind_text(o.wind)).into());
     }
 
     /// The search field changed: hide the list when it is empty, otherwise search once typing
@@ -455,6 +691,9 @@ impl Ctx {
             p
         };
         self.wx_show_places(None, 0);
+        if let Some(ui) = self.ui.upgrade() {
+            ui.global::<Wx>().set_searching(false);
+        }
         self.settings.borrow_mut().weather_loc = Some(place.to_setting());
         self.wx_save_settings();
         self.wx_get(true);
@@ -477,11 +716,19 @@ pub(crate) fn wire(ctx: &Rc<Ctx>, ui: &Island) {
     g.on_pick(move |i| c.wx_pick(i));
     let c = ctx.clone();
     g.on_auto(move || c.wx_auto());
+    let c = ctx.clone();
+    g.on_pick_day(move |i| {
+        c.wx.borrow_mut().day = i.max(0) as usize;
+        c.wx_chart(true);
+    });
+    let c = ctx.clone();
+    g.on_ranged(move || c.wx_sum());
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use adacik_core::calendar::days_from_civil;
     use adacik_core::weather::Day;
 
     #[test]
@@ -505,6 +752,8 @@ mod tests {
         assert_eq!(weekday_short("2024-02-29"), "Per");
         assert_eq!(weekday_short("1970-01-01"), "Per");
         assert_eq!(weekday_short("x"), "");
+        assert_eq!(long_date("2027-01-02"), "Cumartesi, 2 Ocak");
+        lang::in_english(|| assert_eq!(long_date("2027-01-02"), "Saturday, January 2"));
     }
 
     #[test]
@@ -520,23 +769,73 @@ mod tests {
         assert!(icon_svg(Some(3), true, false).contains("#7a8594"));
     }
 
-    #[test]
-    fn day_bars_span_the_week() {
-        let d = WeatherData {
+    fn week() -> WeatherData {
+        // 2026-12-02, a Wednesday, in UTC: 24 hours of cloud, then rain
+        let at = days_from_civil(2026, 12, 2) * 86_400_000;
+        let hour = |i: usize| Hour {
+            t: Some((i % 24) as f64),
+            code: Some(if i < 24 { 3 } else { 61 }),
+            rain: Some(if i < 24 { 15.0 } else { 60.0 }),
+            wind: Some(9.6),
+            day: true,
+            ..Default::default()
+        };
+        let day = |d: &str| Day { date: d.into(), ..Default::default() };
+        WeatherData {
             loc: Loc { name: "A".into(), lat: 0.0, lon: 0.0, auto: true },
             cur: Default::default(),
-            days: vec![
-                Day { date: "2026-12-02".into(), code: Some(3), max: Some(10.0), min: Some(0.0), rain: Some(20.0) },
-                Day { date: "2026-12-03".into(), code: Some(61), max: Some(20.0), min: Some(5.0), rain: Some(19.0) },
-            ],
-            at: 0,
-        };
-        let rows = day_rows(&d, true);
-        assert_eq!(rows[0].name.as_str(), "Bugün");
-        assert_eq!(rows[1].name.as_str(), "Per");
-        assert_eq!(rows[0].rain.as_str(), "%20");
-        assert_eq!(rows[1].rain.as_str(), "");
-        assert_eq!((rows[0].a, rows[0].b), (0.0, 0.5));
-        assert_eq!((rows[1].a, rows[1].b), (0.25, 0.0));
+            days: vec![day("2026-12-02"), day("2026-12-03")],
+            at,
+            offset: Some(0),
+            hours: (0..48).map(hour).collect(),
+        }
+    }
+
+    #[test]
+    fn tabs_start_today() {
+        let d = week();
+        let tabs = day_tabs(&d, 0, d.at, true);
+        let row = |t: &WxDay| (t.name.to_string(), t.rain.to_string(), t.lo.to_string(), t.hi.to_string());
+        assert_eq!(row(&tabs[0]), ("Bugün".into(), "".into(), "0°".into(), "23°".into()));
+        assert_eq!(row(&tabs[1]), ("Per".into(), "%60".into(), "0°".into(), "23°".into()));
+        assert_eq!(tabs[1].said, "Perşembe, 3 Aralık: Hafif yağmurlu, 0° / 23°, yağmur %60");
+        // the forecast of yesterday: its second day is today
+        let tabs = day_tabs(&d, 1, d.at + 86_400_000, true);
+        assert_eq!((tabs.len(), tabs[0].name.as_str()), (1, "Bugün"));
+    }
+
+    #[test]
+    fn a_range_in_words() {
+        assert_eq!(range_text(4, 7, 14, true), "18:00 – 21:00");
+        assert_eq!(range_text(0, 10, 14, true), "Şimdi – 00:00");
+        assert_eq!(range_text(0, 0, 0, false), "00:00");
+        assert_eq!(span_text(Some(5.6), Some(6.4)), "6°");
+        assert_eq!(span_text(Some(-2.0), Some(3.0)), "-2° / 3°");
+        let o = |sky, rain, hi| Outlook { sky: Some(sky), rain, hi: Some(hi), ..Default::default() };
+        assert_eq!(rain_text(&o(61, Some(45.0), 5.0)), "yağmur %45");
+        assert_eq!(rain_text(&o(73, Some(70.0), 1.0)), "kar %70");
+        assert_eq!(rain_text(&o(3, Some(30.0), -3.0)), "kar %30");
+        assert_eq!(rain_text(&o(61, None, 5.0)), "yağmur");
+        assert_eq!(rain_text(&o(3, Some(15.0), 5.0)), "yağış beklenmiyor");
+        lang::in_english(|| assert_eq!(rain_text(&o(61, Some(45.0), 5.0)), "rain 45%"));
+    }
+
+    #[test]
+    fn the_chart_stays_in_its_box() {
+        let mut hours: Vec<Hour> = (0..24).map(|i| Hour { t: Some(if i % 2 == 0 { -9.0 } else { 31.0 }), rain: Some(100.0), ..Default::default() }).collect();
+        hours[5].t = None;
+        let pts = chart_points(&hours);
+        assert_eq!(pts.len(), 23);
+        assert!(pts.iter().all(|p| (CURVE.0..=CURVE.1).contains(&p.2) && (CHART_PAD..=CHART_W - CHART_PAD).contains(&p.1)));
+        assert!(Image::load_from_svg_data(chart_svg(&hours, true).as_bytes()).is_ok());
+        // the same all day: a line in the middle
+        let flat = vec![Hour { t: Some(4.0), ..Default::default() }; 24];
+        assert!(chart_points(&flat).iter().all(|p| p.2 == (CURVE.0 + CURVE_LOW) / 2.0));
+        assert!(chart_points(&[]).is_empty());
+        assert_eq!((heat(-40.0, true), heat(60.0, true)), (heat(-5.0, true), heat(30.0, true)));
+        // now, every third hour, and midnight between them
+        let l = chart_labels(&flat, 22, true);
+        assert_eq!(l.iter().map(|h| h.time.to_string()).collect::<Vec<_>>(), ["Şimdi", "", "01", "04", "07", "10", "13", "16", "19"]);
+        assert_eq!(l.iter().filter(|h| h.midnight).map(|h| h.i).collect::<Vec<_>>(), [2]);
     }
 }

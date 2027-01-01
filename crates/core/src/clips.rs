@@ -14,8 +14,8 @@ pub const TEXT_MAX: usize = 1_000_000;
 /// Unpinned entries kept, and how many of them may be images.
 pub const KEEP: usize = 40;
 pub const KEEP_IMAGES: usize = 15;
-/// The page shows at most this many (drawClips `slice(0, 24)`).
-pub const PAGE_MAX: usize = 24;
+/// The page shows at most this many (Electron: 24, before it could tell kinds apart).
+pub const PAGE_MAX: usize = 60;
 /// Thumbnail box: 240 wide for landscape, 180 high for portrait (`img.resize`).
 pub const THUMB_W: u32 = 240;
 pub const THUMB_H: u32 = 180;
@@ -229,15 +229,76 @@ pub fn matches(c: &Clip, q_lower: &str) -> bool {
 }
 
 /// "ı" -> "i", so an English word typed with "i" finds upper-case text and the other way round.
-fn fold_i(s: &str) -> String {
+pub(crate) fn fold_i(s: &str) -> String {
     s.replace('ı', "i")
 }
 
-/// Indices of the entries the page shows for query `q`: matching ones, pinned first (stable),
-/// at most [`PAGE_MAX`].
-pub fn page_list(list: &[Clip], q: &str) -> Vec<usize> {
+/// What a copied thing is, for its sign and the page's filter; the numbers are the page's own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Text = 1,
+    Link = 2,
+    Image = 3,
+    Color = 4,
+    Code = 5,
+}
+
+/// The filter's other choices, before and after the kinds.
+pub const ALL: i32 = 0;
+pub const PINNED: i32 = 6;
+
+impl Clip {
+    pub fn kind(&self) -> Kind {
+        match &self.content {
+            Content::Image { .. } => Kind::Image,
+            Content::Text(t) => kind(t),
+        }
+    }
+}
+
+fn kind(t: &str) -> Kind {
+    let t = t.trim();
+    if !t.contains(char::is_whitespace) && t.len() < 4000 && (crate::remind::is_link(t) || t.starts_with("www.")) {
+        return Kind::Link;
+    }
+    if t.len() < 40 && crate::smart::color(t).is_some() {
+        return Kind::Color;
+    }
+    if is_code(t) { Kind::Code } else { Kind::Text }
+}
+
+/// A command or a piece of a program. Only signs that prose does not have count; the beginning of
+/// a long text is enough.
+fn is_code(t: &str) -> bool {
+    const RUN: &[&str] = &[
+        "npm", "npx", "pnpm", "yarn", "git", "cargo", "rustup", "pip", "pip3", "docker", "kubectl", "curl", "wget", "sudo", "apt",
+        "winget", "choco", "dotnet", "ssh", "cd", "mkdir", "node", "python",
+    ];
+    let end = t.char_indices().nth(4000).map_or(t.len(), |(i, _)| i);
+    let t = &t[..end];
+    let mut lines = t.lines().map(str::trim).filter(|l| !l.is_empty());
+    let first = lines.next().unwrap_or("");
+    let mut words = first.split_whitespace();
+    if words.next().is_some_and(|w| RUN.contains(&w)) && words.next().is_some() && first.is_ascii() {
+        return true;
+    }
+    let sign = |l: &str| {
+        l.ends_with([';', '{', '}']) || l.contains("()") || l.contains("=>") || l.contains("</") || l.contains("::") || l.contains(" == ")
+    };
+    let (n, all) = std::iter::once(first).chain(lines).fold((0, 0), |(n, all), l| (n + usize::from(sign(l)), all + 1));
+    n * 3 >= all && n > 0
+}
+
+/// Indices of the entries the page shows for query `q` and the filter's choice: matching ones,
+/// pinned first (stable), at most [`PAGE_MAX`].
+pub fn page_list(list: &[Clip], q: &str, only: i32) -> Vec<usize> {
     let qq = lower_tr(q.trim());
-    let mut v: Vec<usize> = (0..list.len()).filter(|&i| matches(&list[i], &qq)).collect();
+    let fits = |c: &Clip| match only {
+        ALL => true,
+        PINNED => c.pinned,
+        k => c.kind() as i32 == k,
+    };
+    let mut v: Vec<usize> = (0..list.len()).filter(|&i| matches(&list[i], &qq) && fits(&list[i])).collect();
     v.sort_by_key(|&i| !list[i].pinned);
     v.truncate(PAGE_MAX);
     v
@@ -435,6 +496,34 @@ mod tests {
     }
 
     #[test]
+    fn kinds() {
+        for (t, k) in [
+            ("https://github.com/slint-ui/slint", Kind::Link),
+            ("www.ornek.com", Kind::Link),
+            ("bak: https://ornek.com", Kind::Text),
+            ("#F08A24", Kind::Color),
+            ("npm run build", Kind::Code),
+            ("fn main() { println!(\"merhaba\"); }", Kind::Code),
+            ("let a = 1;\nlet b = 2;\n// son", Kind::Code),
+            ("git", Kind::Text),
+            ("Toplantı Perşembe 14:30; üçüncü kat", Kind::Text),
+            ("Merhaba;\nteklif dosyasını yarın gönderir misiniz?\nTeşekkürler\nAyşe", Kind::Text),
+            ("1.250,00 TL", Kind::Text),
+        ] {
+            assert_eq!(kind(t), k, "{t}");
+        }
+        let mut l = Vec::new();
+        text(&mut l, "#fff000", 1);
+        text(&mut l, "merhaba", 2);
+        image(&mut l, "h", 3);
+        toggle_pin(&mut l, "t2");
+        assert_eq!(page_list(&l, "", Kind::Color as i32), [2]);
+        assert_eq!(page_list(&l, "", Kind::Image as i32), [0]);
+        assert_eq!(page_list(&l, "", PINNED), [1]);
+        assert_eq!(page_list(&l, "", ALL), [1, 0, 2]);
+    }
+
+    #[test]
     fn remove_and_clear_report_files() {
         let mut l = Vec::new();
         image(&mut l, "a", 1);
@@ -474,14 +563,14 @@ mod tests {
         text(&mut l, "kalem", 2);
         image(&mut l, "h", 3);
         toggle_pin(&mut l, "t1");
-        assert_eq!(page_list(&l, ""), [2, 0, 1]); // pinned first, then newest
-        assert_eq!(page_list(&l, "ışık"), [2]);
-        assert_eq!(page_list(&l, " Görsel"), [0]);
-        assert!(page_list(&l, "zzz").is_empty());
+        assert_eq!(page_list(&l, "", ALL), [2, 0, 1]); // pinned first, then newest
+        assert_eq!(page_list(&l, "ışık", ALL), [2]);
+        assert_eq!(page_list(&l, " Görsel", ALL), [0]);
+        assert!(page_list(&l, "zzz", ALL).is_empty());
         // Dotted and dotless i fold together: "işik" finds "IŞIK", "dism" finds "DISM".
-        assert_eq!(page_list(&l, "işik"), [2]);
+        assert_eq!(page_list(&l, "işik", ALL), [2]);
         text(&mut l, "DISM /Online", 4);
-        assert_eq!(page_list(&l, "dism"), [0]);
+        assert_eq!(page_list(&l, "dism", ALL), [0]);
     }
 
     #[test]

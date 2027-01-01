@@ -180,6 +180,10 @@ impl Audio {
     /// through the volume callback.
     fn set_volume(&self, v: u16) {
         let Some(ep) = &self.endpoint else { return };
+        // Test aid: the island behaves as if it changed the volume, the device stays as it is.
+        if std::env::var_os("ADACIK_TEST_VOLUME").is_some() {
+            return;
+        }
         // SAFETY: COM call on the MTA thread that owns the interface.
         unsafe {
             let _ = ep.SetMasterVolumeLevelScalar(v.min(1000) as f32 / 1000.0, std::ptr::null());
@@ -545,7 +549,7 @@ impl Worker {
         }
     }
 
-    fn command(&self, c: MediaCommand) {
+    fn command(&mut self, c: MediaCommand) {
         let Some(cur) = &self.current else { return };
         let s = &cur.session;
         let op = match c {
@@ -559,7 +563,11 @@ impl Worker {
             MediaCommand::Volume(_) | MediaCommand::Mute(_) | MediaCommand::App(_) => return,
         };
         // The resulting state change arrives as PlaybackInfoChanged / MediaPropertiesChanged.
-        let _ = op.and_then(|op| op.join());
+        let done = op.and_then(|op| op.join());
+        // A player that cannot be moved reports nothing: the bar goes back to where the song is.
+        if matches!(c, MediaCommand::Seek(_)) && !matches!(done, Ok(true)) {
+            self.send_timeline(true);
+        }
     }
 }
 
@@ -699,7 +707,11 @@ fn scripted(tx: EventSender, rx: Receiver<Msg>) {
             tx.send(Event::MediaCover(Some(Cover { size: COVER_PX, rgba: test_cover(i) })));
         }
     };
+    let at = |pos: f64| {
+        tx.send(Event::MediaTimeline { pos, dur: 214.0 });
+    };
     send(i, playing, true);
+    at(0.0);
     if two {
         tx.send(Event::MediaApps { ids: ids.to_vec(), sel: i });
     }
@@ -740,9 +752,14 @@ fn scripted(tx: EventSender, rx: Receiver<Msg>) {
                 playing = matches!(c, Some(MediaCommand::Play));
                 send(i, playing, false);
             }
+            Some(MediaCommand::Seek(ms)) => {
+                println!("test player: seek {ms}");
+                at(ms as f64 / 1000.0);
+            }
             Some(MediaCommand::Next | MediaCommand::Prev) => {
                 i = (i + 1) % tracks.len();
                 send(i, playing, false);
+                at(0.0);
                 cover_due = Some(now + COVER_LAG);
                 if cycle {
                     next_due = Some(now + CYCLE);

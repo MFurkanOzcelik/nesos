@@ -29,6 +29,9 @@ const HOOKS: [(&str, u64); 6] = [
 const TEXT_MAX: usize = 6000;
 /// Finished sessions stay until the user has seen them, but no more than this many.
 const KEPT: usize = 6;
+/// How long a job in the background counts as work after its turn, in milliseconds. Claude starts a
+/// new turn when it ends, but nobody says that the user has stopped it, and a server never ends.
+const BEHIND_MAX: i64 = 30 * 60 * 1000;
 
 fn url() -> String {
     format!("http://127.0.0.1:{PORT}{PATH}")
@@ -49,6 +52,8 @@ pub enum What {
     /// Claude asks something; without a [`Quiz`] only its own app can answer it.
     Question(Option<Quiz>),
     Done,
+    /// The turn is over, but something Claude started in it still runs.
+    Behind,
     Failed(&'static str),
     /// Stopped by the user, who does not need to be told.
     Stopped,
@@ -179,7 +184,10 @@ pub fn message(body: &[u8]) -> Option<Msg> {
             "ExitPlanMode" => What::Question(None),
             tool => What::Ask(ask(tool, &v["tool_input"])),
         },
-        "Stop" => What::Done,
+        "Stop" => {
+            let runs = |t: &Value| matches!(t["status"].as_str(), Some("running" | "pending"));
+            if v["background_tasks"].as_array().is_some_and(|t| t.iter().any(runs)) { What::Behind } else { What::Done }
+        }
         "StopFailure" => What::Failed(match s("error") {
             "rate_limit" => say!("limit doldu", "limit reached"),
             "authentication_failed" | "oauth_org_not_allowed" => say!("giriş gerekiyor", "sign-in needed"),
@@ -332,6 +340,8 @@ pub struct Session {
     pub phase: Phase,
     /// When it began to work, or when it ended.
     pub since: i64,
+    /// Only a job in the background is left of its work; until then it counts.
+    until: Option<i64>,
     /// What else it waits for (it can want several things at once).
     more: Vec<Phase>,
 }
@@ -389,8 +399,10 @@ impl Sessions {
         let began = old.as_ref().filter(|s| !s.over()).map_or(now, |s| s.since);
         // A program that has just ended has no file any more.
         let app = if app.is_empty() { old.as_ref().map_or(app, |s| s.app.clone()) } else { app };
+        let until = matches!(msg.what, What::Behind).then_some(now + BEHIND_MAX);
         let (mut phase, since) = match msg.what {
             What::Working => (Phase::Working, now),
+            What::Behind => (Phase::Working, began),
             What::Question(q) => (Phase::Question(id, q), began),
             What::Ask(a) => (Phase::Ask(id, a), began),
             What::Failed(why) => (Phase::Failed(why), now),
@@ -403,7 +415,7 @@ impl Sessions {
             let back = if old.phase.elsewhere() { old.phase } else { std::mem::replace(&mut phase, old.phase) };
             more.push(back);
         }
-        let s = Session { id: msg.session, name, app, phase, since, more };
+        let s = Session { id: msg.session, name, app, phase, since, until, more };
         let told = s.over().then(|| s.clone());
         self.0.push(s);
         // The one that finished first is the first in the list.
@@ -413,6 +425,17 @@ impl Sessions {
             self.0.remove(i);
         }
         told
+    }
+
+    /// Lets go of jobs in the background that nothing was heard of for too long. Returns how long
+    /// until the next one, in milliseconds.
+    pub fn rest(&mut self, now: i64) -> Option<i64> {
+        for s in &mut self.0 {
+            if let Some(until) = s.until.filter(|u| *u <= now) {
+                (s.phase, s.since, s.until) = (Phase::Done, until, None);
+            }
+        }
+        self.0.iter().filter_map(|s| s.until).min().map(|u| u - now)
     }
 
     /// The finished ones, in the order they finished.
@@ -477,6 +500,11 @@ impl Session {
     /// It finished, or failed.
     pub fn over(&self) -> bool {
         matches!(self.phase, Phase::Done | Phase::Failed(_))
+    }
+
+    /// Its turn is over, a job in the background is not.
+    pub fn behind(&self) -> bool {
+        self.until.is_some()
     }
 
     /// "2:14" while it works, "5 dk önce" once it is over.
@@ -643,6 +671,27 @@ mod tests {
             s.take(news(9, &format!("n{i}"), What::Done), 10 + i);
         }
         assert_eq!((over(&s).len(), s.get("b")), (KEPT, None), "the oldest gives way");
+    }
+
+    #[test]
+    fn a_job_in_the_background_is_still_work() {
+        let stop = |status: &str| msg("Stop", json!({"stop_hook_active": false, "background_tasks": [{"id": "b", "type": "shell", "status": status}]})).what;
+        assert_eq!((stop("running"), stop("completed")), (What::Behind, What::Done));
+        assert_eq!(msg("Stop", json!({"background_tasks": []})).what, What::Done);
+        let mut s = Sessions::default();
+        s.take(news(1, "a", What::Done), 0);
+        s.take(news(2, "a", What::Working), 1000);
+        assert_eq!(s.take(news(3, "a", What::Behind), 5000), None, "nothing to tell yet");
+        assert_eq!((s.face(), s.list()[0].time(9000), s.list()[0].behind()), (Face::Working(1), "0:08".into(), true));
+        assert_eq!(s.rest(5000), Some(BEHIND_MAX));
+        // It ended: Claude goes on by itself, and that turn ends for good.
+        s.take(news(4, "a", What::Working), 6000);
+        assert_eq!((s.rest(6000), s.list()[0].behind()), (None, false));
+        assert!(s.take(news(5, "a", What::Done), 7000).is_some());
+        // Never heard of again: finished when it was given up.
+        s.take(news(6, "a", What::Behind), 10_000);
+        assert_eq!(s.rest(10_000 + BEHIND_MAX), None);
+        assert_eq!((s.face(), s.list()[0].time(70_000 + BEHIND_MAX)), (Face::Over, "1 dk önce".into()));
     }
 
     #[test]

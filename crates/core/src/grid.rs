@@ -52,6 +52,8 @@ pub struct TileDef {
 
 use Design::{Big, Small, Wide};
 const BIG_WIDE: &[Design] = &[Big, Wide];
+// Electron's timer and clipboard stopped at two cells.
+const ANY: &[Design] = &[Big, Wide, Small];
 const WIDE_SMALL: &[Design] = &[Wide, Small];
 const SMALL_WIDE: &[Design] = &[Small, Wide];
 
@@ -72,9 +74,9 @@ impl TileDef {
 /// `TILES`, in `DEFAULT_ORDER`. Electron's "coffee" (keep the screen awake) tile is dropped on
 /// purpose (user decision 2026-12-08); a saved "coffee" id is ignored like any unknown id.
 pub const TILES: &[TileDef] = &[
-    t("timer", ["Zamanlayıcı", "Timer"], ["Zamanlayıcı", "Timer"], BIG_WIDE),
+    t("timer", ["Zamanlayıcı", "Timer"], ["Zamanlayıcı", "Timer"], ANY),
     t("media", ["Medya", "Media"], ["Medya", "Media"], BIG_WIDE),
-    t("clipboard", ["Pano", "Clipboard"], ["Pano", "Clipboard"], BIG_WIDE),
+    t("clipboard", ["Pano", "Clipboard"], ["Pano", "Clipboard"], ANY),
     t("text", ["Metin araçları", "Text tools"], ["Metin araçları", "Text tools"], SMALL_WIDE),
     t("launch", ["Hızlı başlat", "Quick launch"], ["Hızlı başlat", "Quick launch"], SMALL_WIDE),
     t("shot", ["Ekran görüntüsü", "Screenshot"], ["Ekran görüntüsü", "Screenshot"], SMALL_WIDE),
@@ -334,7 +336,9 @@ fn compute(s: &Settings, edit: bool) -> (Vec<Vec<&'static TileDef>>, Vec<&'stati
         None => {
             let mut pages = Vec::new();
             let mut cur: Vec<&'static TileDef> = Vec::new();
-            for t in order(s) {
+            // The pinned media tile is taken out before the pages are cut; Electron cut them first,
+            // so a new user's first page held one tile and a hole.
+            for t in order(s).into_iter().filter(|t| !pinned_out(t.id, s)) {
                 cur.push(t);
                 if !fits(&cur, s) {
                     cur.pop();
@@ -562,29 +566,21 @@ mod tests {
     }
 
     #[test]
-    fn default_layout_matches_electron() {
-        // Worked out by hand from app.js with default settings, without the "coffee" tile.
-        // The pages are cut with media still in the order and only then is the pinned media tile
-        // taken out, so page 1 keeps its hole.
+    fn default_layout_fills_its_pages() {
         let s = Settings::default();
         let p = pages(&s);
-        assert_eq!(ids(&p[0]), ["timer"]);
-        assert_eq!(ids(&p[1]), ["clipboard", "text", "launch", "shot", "shelf", "dnd", "notes"]);
-        assert_eq!(
-            ids(&p[2]),
-            ["pick", "calc", "monitor", "settings", "calendar", "start", "qr", "ocr", "translate", "fx"]
-        );
-        assert_eq!(ids(&p[3]), ["phonelink", "notifs", "remind", "mixer"]);
-        assert_eq!(p.len(), 4);
+        assert_eq!(ids(&p[0]), ["timer", "clipboard", "text", "launch", "shot", "shelf"]);
+        assert_eq!(ids(&p[1]), ["dnd", "notes", "pick", "calc", "monitor", "settings", "calendar", "start"]);
+        assert_eq!(ids(&p[2]), ["qr", "ocr", "translate", "fx", "phonelink", "notifs", "remind", "mixer"]);
+        assert_eq!(p.len(), 3);
         let placed = placed_pages(&s);
-        // clipboard 2x2 top left, small tiles fill the right half, wide tiles the bottom row.
+        let cells = |p: &[Placed]| p.iter().map(|t| t.w * t.h).sum::<u8>();
+        assert_eq!((cells(&placed[0]), cells(&placed[1]), cells(&placed[2])), (COLS * ROWS, COLS * ROWS, 2 * COLS));
+        // two big tiles on top, small ones below
         let c = |pg: usize, i: usize| (placed[pg][i].col, placed[pg][i].row, placed[pg][i].w, placed[pg][i].h);
-        assert_eq!(c(1, 0), (0, 0, 2, 2));
-        assert_eq!(c(1, 3), (2, 1, 1, 1));
-        assert_eq!(c(1, 6), (2, 2, 2, 1));
-        assert_eq!(c(2, 4), (0, 1, 2, 1));
-        assert_eq!(rows_used(&placed[0]), 2);
-        assert!(placed.iter().all(|p| rows_used(p) <= ROWS));
+        assert_eq!(c(0, 1), (2, 0, 2, 2));
+        assert_eq!(c(0, 2), (0, 2, 1, 1));
+        assert_eq!(c(1, 6), (0, 2, 2, 1));
     }
 
     #[test]
@@ -620,9 +616,12 @@ mod tests {
         assert_eq!(span_of(tile("calc").unwrap(), &s), (1, 1));
         assert_eq!(design_for(tile("calc").unwrap(), (2, 1)), Wide);
         assert_eq!(design_for(tile("notes").unwrap(), (1, 1)), Small);
-        // A clipboard tile can never be smaller than wide.
-        s.sizes.insert("clipboard".into(), "1x1".into());
-        assert_eq!(span_of(tile("clipboard").unwrap(), &s), (2, 1));
+        // The timer and the clipboard have a small drawing too; the media tile's smallest is wide.
+        for (id, span, design) in [("clipboard", (1, 1), Small), ("timer", (1, 1), Small), ("media", (2, 1), Wide)] {
+            s.sizes.insert(id.into(), "1x1".into());
+            let t = tile(id).unwrap();
+            assert_eq!((span_of(t, &s), min_span_of(id), design_for(t, span)), (span, span, design), "{id}");
+        }
     }
 
     #[test]
@@ -661,12 +660,12 @@ mod tests {
     fn move_tile_makes_room_on_a_full_page() {
         let mut s = Settings::default();
         layout(&mut s, true);
-        // Page 2 (clipboard 2x2 + 4 small + 2 wide) is full: a wide tile dropped first pushes
-        // the page's last tiles on to the next page.
-        let moved = move_tile(&mut s, "start", 1, Some("clipboard"));
+        // Page 1 (two big tiles + 4 small) is full: a wide tile dropped first pushes the page's
+        // last tiles on to the next page.
+        let moved = move_tile(&mut s, "start", 0, Some("timer"));
         assert!(moved >= 1);
         let p = saved(&s);
-        assert_eq!(p[1][0], "start");
+        assert_eq!(p[0][0], "start");
         assert_eq!(p.iter().flatten().filter(|id| *id == "start").count(), 1);
         // Every page still fits.
         for pg in &p {
@@ -695,14 +694,16 @@ mod tests {
     fn resize_stores_span_and_spills() {
         let mut s = Settings::default();
         layout(&mut s, true);
-        // clipboard is 2x2 on the full page 2: growing it to 4x3 leaves room for nothing else.
+        // clipboard is 2x2 on the full page 1: growing it to 4x3 leaves room for nothing else.
         let moved = resize_tile(&mut s, "clipboard", (4, 3));
         assert_eq!(s.sizes["clipboard"], "4x3");
-        assert_eq!(moved, 6);
-        assert_eq!(saved(&s)[1], ["clipboard"]);
-        // Never below the tile's smallest drawing.
+        assert_eq!(moved, 5);
+        assert_eq!(saved(&s)[0], ["clipboard"]);
         resize_tile(&mut s, "clipboard", (1, 1));
-        assert_eq!(s.sizes["clipboard"], "2x1");
+        assert_eq!(s.sizes["clipboard"], "1x1");
+        // Never below the tile's smallest drawing.
+        resize_tile(&mut s, "media", (1, 1));
+        assert_eq!(s.sizes["media"], "2x1");
         // A trial size only checks.
         let pg: Vec<_> = ["timer", "calc"].iter().filter_map(|id| tile(id)).collect();
         assert!(fits_with(&pg, &s, Some(("calc", (2, 1)))));

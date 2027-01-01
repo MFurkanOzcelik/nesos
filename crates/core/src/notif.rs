@@ -180,6 +180,54 @@ pub fn island_width(title: &str, body: &str) -> f32 {
     (56.0 + t.max(b)).round().clamp(200.0, 320.0)
 }
 
+/// A sign-in message's code is shown this long: it is read and typed, not only noticed.
+pub const CODE_SHOW_MS: u64 = 12_000;
+
+/// The one-time code a sign-in message carries: "Doğrulama kodunuz: 482 913", "G-482913 is your
+/// verification code". A number counts only next to a word that calls it a code; the nearest one
+/// wins, so "sonu 4821 olan kartınız" stays out.
+pub fn login_code(title: &str, body: &str) -> Option<String> {
+    const CODE: &[&str] = &[
+        "kod", "kodu", "kodun", "kodunu", "kodunuz", "kodunuzu", "code", "otp", "pin", "pini", "passcode", "sifre", "sifresi", "sifren",
+        "sifreniz", "parola", "parolanız", "dogrulama", "verification",
+    ];
+    /// Codes that sign nobody in.
+    const OTHER: &[&str] = &[
+        "posta", "indirim", "promosyon", "kampanya", "hediye", "kupon", "urun", "alan", "hata", "siparis", "takip", "kargo", "davet", "promo",
+        "discount", "coupon", "gift", "product", "area", "zip", "postal", "error", "order", "tracking", "invite", "referral",
+    ];
+    /// Words between the code and what calls it one.
+    const NEAR: usize = 8;
+    let text = format!("{title} {body}");
+    let words: Vec<&str> = text
+        .split_whitespace()
+        .map(|w| w.split(['’', '\'']).next().unwrap_or(w).trim_matches(|c: char| !c.is_alphanumeric()))
+        .collect();
+    let keys: Vec<String> = words.iter().map(|w| crate::start::fold(w)).collect();
+    let any = |i: usize, of: &[&str]| keys.get(i).is_some_and(|k| of.contains(&k.as_str()));
+    let called: Vec<usize> = (0..keys.len()).filter(|i| any(*i, CODE) && !(*i > 0 && any(i - 1, OTHER))).collect();
+    let figures = |s: &str, n: std::ops::RangeInclusive<usize>| n.contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit());
+    let number = |i: usize| -> Option<String> {
+        let w = words[i];
+        if figures(w, 3..=3) && words.get(i + 1).is_some_and(|n| figures(n, 3..=3)) {
+            return Some(format!("{w}{}", words[i + 1]));
+        }
+        let (head, tail) = w.split_once('-').unwrap_or(("", w));
+        if figures(head, 3..=4) && figures(tail, 3..=4) {
+            return Some(format!("{head}{tail}"));
+        }
+        // "G-482913"; an amount and a year are not codes
+        let lead = head.len() <= 3 && head.bytes().all(|b| b.is_ascii_alphabetic());
+        let amount = any(i + 1, &["tl", "try", "usd", "eur", "lira", "dolar", "euro"]);
+        let year = tail.len() == 4 && (tail.starts_with("19") || tail.starts_with("20"));
+        (lead && figures(tail, 4..=8) && !amount && !year).then(|| tail.to_string())
+    };
+    (0..words.len())
+        .filter_map(|i| Some((called.iter().map(|k| k.abs_diff(i)).min().filter(|d| *d <= NEAR)?, number(i)?)))
+        .min_by_key(|c| c.0)
+        .map(|c| c.1)
+}
+
 /// Title and text line of the island (`nextNotif`): the title, or the app's name without one.
 pub fn island_lines(n: &Notif) -> (String, String) {
     let title = if !n.title.is_empty() {
@@ -717,6 +765,27 @@ mod tests {
 
     fn toast(app: &str, aid: &str, title: &str, body: &str) -> Toast {
         Toast { app: app.into(), aid: aid.into(), title: title.into(), body: body.into() }
+    }
+
+    #[test]
+    fn codes_of_sign_in_messages() {
+        for (title, body, want) in [
+            ("BANKA", "Doğrulama kodunuz: 482913. Kimseyle paylaşmayın.", Some("482913")),
+            ("Google", "G-482913 is your Google verification code.", Some("482913")),
+            ("WhatsApp", "WhatsApp kodunuz: 482-913", Some("482913")),
+            ("Instagram", "482 913 is your Instagram code.", Some("482913")),
+            ("BANKA", "Sonu 4821 olan kartınızla 1500 TL tutarındaki işlem için şifreniz 774210'dır", Some("774210")),
+            ("Steam", "Giriş kodu 2291", Some("2291")),
+            // no code to sign in with
+            ("Kargo", "Takip kodu 99887766", None),
+            ("Market", "İndirim kodu 2027 ile 100 TL", None),
+            ("Anne", "Saat 1930 gibi gel, 4 kişiyiz", None),
+            ("Banka", "Hesabınıza 15000 TL geldi", None),
+            ("Yılbaşı", "Kod yazarken 2027 oldu", None),
+            ("", "", None),
+        ] {
+            assert_eq!(login_code(title, body).as_deref(), want, "{title}: {body}");
+        }
     }
 
     #[test]

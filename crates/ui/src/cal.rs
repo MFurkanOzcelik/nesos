@@ -16,11 +16,11 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use adacik_core::calendar::{
-    self as cal, CalCache, CalSync, FEED_COLORS, Feed, LocalEvent, LocalEvents, REMIND_CHOICES, civil_from_days,
+    self as cal, CalCache, CalEvent, CalSync, FEED_COLORS, Feed, LocalEvent, LocalEvents, REMIND_CHOICES, civil_from_days,
     day_key, days_from_civil, key_days,
 };
 use adacik_core::event::{Event, Patch};
-use adacik_core::notif::Toast;
+use adacik_core::notif::{Notif, Toast};
 use adacik_core::when;
 use adacik_tools::ics;
 use slint::{Color, ComponentHandle, ModelRc, SharedString, VecModel};
@@ -47,7 +47,7 @@ pub(crate) fn off_min(ms: i64) -> i64 {
 }
 
 /// Local day number (days since 1970-01-01) of `ms`.
-fn local_day(ms: i64) -> i64 {
+pub(crate) fn local_day(ms: i64) -> i64 {
     let t = adacik_win::local_stamp(ms);
     days_from_civil(t.year as i64, t.month as i64, t.day as i64)
 }
@@ -359,6 +359,7 @@ impl Ctx {
                     time: if e.t == when::ALL_DAY { say!("Tüm gün", "All day") } else { &e.t }.into(),
                     title: e.text.as_str().into(),
                     loc: SharedString::new(),
+                    join: SharedString::new(),
                     color: accent,
                     accent: true,
                     from: "Nesos".into(),
@@ -374,7 +375,8 @@ impl Ctx {
                 CalRow {
                     time: if e.all_day { say!("Tüm gün", "All day").into() } else { format!("{}–{}", hm(e.start), hm(e.end)).into() },
                     title: e.title.as_str().into(),
-                    loc: e.loc.as_str().into(),
+                    loc: cal::place(&e.loc).into(),
+                    join: cal::call(&e.loc).filter(|_| e.end > now_ms()).map_or("", |c| c.0).into(),
                     color: color.unwrap_or(accent),
                     accent: color.is_none(),
                     from: c.cfg.src_name(&e.src).into(),
@@ -407,6 +409,7 @@ impl Ctx {
                 time: short_date(d).into(),
                 title: label.into(),
                 loc: SharedString::new(),
+                join: SharedString::new(),
                 color: color.unwrap_or(accent),
                 accent: color.is_none(),
                 from: SharedString::new(),
@@ -676,6 +679,19 @@ impl Ctx {
         self.cal_remind();
     }
 
+    /// The video call a reminder leads to, until its event is over.
+    pub(crate) fn cal_call(&self, n: &Notif) -> Option<String> {
+        /// A reminder comes at most this long before its event.
+        const AHEAD: i64 = DAY_MS;
+        if n.to != "calendar" {
+            return None;
+        }
+        let now = now_ms();
+        let c = self.cal.borrow();
+        let mine = |e: &&CalEvent| e.title == n.title && e.end > now && (n.at - 60_000..n.at + AHEAD).contains(&e.start);
+        c.cache.events.iter().filter(mine).find_map(|e| cal::call(&e.loc)).map(|l| l.0.to_string())
+    }
+
     /// The reminder check: whatever is due now is told (once), then one timer waits for the next.
     pub(crate) fn cal_remind(&self) {
         let now = now_ms();
@@ -690,10 +706,10 @@ impl Ctx {
             self.cal.borrow_mut().reminded.insert(it.key.clone());
             let mins = ((it.start - now) as f64 / 60_000.0).round().max(1.0) as i64;
             if self.open.get() {
-                self.toast(&format!("{} · {mins} dk sonra", it.title));
+                self.toast(&sayf!("{} · {mins} dk sonra", "{} · in {mins} min", it.title));
             } else {
-                let loc = if it.loc.is_empty() { String::new() } else { format!(" · {}", it.loc) };
-                let body = format!("{} · {mins} dk sonra{loc}", hm(it.start));
+                let loc = if it.loc.is_empty() { String::new() } else { format!(" · {}", cal::place(&it.loc)) };
+                let body = sayf!("{} · {mins} dk sonra{loc}", "{} · in {mins} min{loc}", hm(it.start));
                 self.notify(
                     Toast { app: sayf!("Takvim · {}", "Calendar · {}", it.src), aid: String::new(), title: it.title, body },
                     None,
@@ -782,6 +798,12 @@ pub(crate) fn wire(ctx: &Rc<Ctx>, ui: &Island) {
     let c = ctx.clone();
     g.on_add(move |t: SharedString| c.cal_add(&t));
     let c = ctx.clone();
+    g.on_join(|link| {
+        // the address comes from the row: open nothing that is not a call
+        if let Some((link, _)) = cal::call(&link) {
+            adacik_win::launch(link);
+        }
+    });
     g.on_remove(move |id: SharedString| c.cal_remove(&id));
     let c = ctx.clone();
     g.on_sync(move || {

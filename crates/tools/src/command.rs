@@ -13,6 +13,7 @@ use std::collections::HashMap;
 use adacik_core::remind::{self, Clock};
 use adacik_core::{english, lang, say, sayf};
 use adacik_core::start::{self, App, Used, fold};
+use adacik_core::calendar::{civil_from_days, days_from_civil};
 use adacik_core::when::{self, Entry};
 
 use crate::calc;
@@ -37,6 +38,8 @@ pub enum Act {
     Event(Entry),
     Note(String),
     Media(Media),
+    /// An address for the browser.
+    Web(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -97,6 +100,12 @@ pub fn read(line: &str, c: Clock, k: &Known) -> Vec<Hit> {
         let worded = text.contains(char::is_alphabetic);
         return std::iter::once(v).chain(worded.then(|| note(&text))).collect();
     }
+    if let Some(h) = site(&text, &keys).filter(|_| noted.is_none()) {
+        return vec![h, note(&text)];
+    }
+    if let Some(h) = days(&keys, c).filter(|_| noted.is_none()) {
+        return vec![h, note(&text)];
+    }
     let (mut out, opened) = programs(&words, &keys, k);
     if let Some(t) = noted {
         out.push(note(&t));
@@ -104,8 +113,13 @@ pub fn read(line: &str, c: Clock, k: &Known) -> Vec<Hit> {
     }
     out.extend(media(&keys, k));
     out.extend(plan(&words, &keys, c, k));
+    // What was understood is not for the web.
+    let plain = out.is_empty();
     if !opened && text.chars().count() > 1 {
         out.push(note(&text));
+        if plain {
+            out.push(search("https://www.google.com/search?q=", &text, say!("Web’de ara", "Search the web")));
+        }
     }
     out
 }
@@ -129,6 +143,113 @@ fn key(w: &str) -> String {
 
 fn is(w: Option<&String>, any: &[&str]) -> bool {
     w.is_some_and(|w| any.contains(&w.as_str()))
+}
+
+// ---------- the web ----------
+
+/// Nothing is sent while typing: the browser gets the address once the row is chosen.
+fn search(base: &str, what: &str, sub: &str) -> Hit {
+    let mut url = String::from(base);
+    for b in what.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => url.push(b as char),
+            _ => url += &format!("%{b:02X}"),
+        }
+    }
+    Hit { act: Act::Web(url), title: what.into(), sub: sub.into() }
+}
+
+/// An address ("github.com/slint-ui"), or words after the name of a site ("yt lofi").
+fn site(text: &str, keys: &[String]) -> Option<Hit> {
+    const ENDS: &[&str] = &[
+        "com", "net", "org", "io", "dev", "app", "tr", "edu", "gov", "co", "uk", "de", "fr", "ai", "me", "tv", "gg", "xyz", "info", "eu",
+    ];
+    if !text.contains(' ') {
+        let bare = text.strip_prefix("https://").or_else(|| text.strip_prefix("http://"));
+        let host = bare.unwrap_or(text).split(['/', '?', '#', ':']).next()?;
+        let parts: Vec<&str> = host.split('.').collect();
+        let named = parts.len() > 1
+            && parts.iter().all(|p| !p.is_empty() && p.chars().all(|c| c.is_alphanumeric() || c == '-'))
+            && (bare.is_some() || ENDS.contains(&parts[parts.len() - 1].to_lowercase().as_str()));
+        return named.then(|| Hit {
+            act: Act::Web(if bare.is_some() { text.into() } else { format!("https://{text}") }),
+            title: text.into(),
+            sub: say!("Siteyi aç", "Open the site").into(),
+        });
+    }
+    let (first, rest) = text.split_once(' ')?;
+    let _ = first;
+    Some(match keys[0].as_str() {
+        "yt" | "youtube" => search("https://www.youtube.com/results?search_query=", rest, say!("YouTube’da ara", "Search YouTube")),
+        "gh" | "github" => search("https://github.com/search?q=", rest, say!("GitHub’da ara", "Search GitHub")),
+        "google" | "web" => search("https://www.google.com/search?q=", rest, say!("Google’da ara", "Search Google")),
+        "harita" | "maps" => search("https://www.google.com/maps/search/", rest, say!("Haritada ara", "Search the map")),
+        _ => return None,
+    })
+}
+
+// ---------- days ----------
+
+/// "1 mayısa kaç gün var", "bugün + 90", "3 hafta sonra", "45 gün önce": the line is about a day
+/// and nothing else.
+fn days(keys: &[String], c: Clock) -> Option<Hit> {
+    let today = c.split(c.now).0;
+    let line = keys.iter().filter(|k| !k.is_empty()).map(String::as_str).collect::<Vec<_>>().join(" ");
+    let line = if line.starts_with("bugun") || line.starts_with("yarin") { line.replace('+', " + ").replace('-', " - ") } else { line };
+    let k: Vec<&str> = line.split_whitespace().collect();
+    let named = |day: i64| {
+        let (y, m, d) = civil_from_days(day);
+        (format!("{d} {} {y}", lang::month(m as usize)), lang::weekday((day + 4).rem_euclid(7) as usize))
+    };
+    // How many days until then.
+    let until = (1..k.len().saturating_sub(1))
+        .find(|i| k[*i] == "kac" && k[*i + 1] == "gun")
+        .filter(|i| k[*i + 2..].iter().all(|w| matches!(*w, "kaldi" | "var" | "kala" | "sonra")))
+        .map(|i| k[..i - (i > 1 && k[i - 1] == "kadar") as usize].join(" "));
+    let asked = ["how many days until", "how many days till", "how many days to", "days until", "days till", "days to"];
+    let until = until.or_else(|| asked.iter().find_map(|a| line.strip_prefix(a)).map(|r| r.trim().to_string()).filter(|r| !r.is_empty()));
+    if let Some(what) = until {
+        let day = when::day(&what, today).filter(|d| *d >= today)?;
+        let n = day - today;
+        let (date, wd) = named(day);
+        let title = if n == 1 { sayf!("{n} gün", "{n} day") } else { sayf!("{n} gün", "{n} days") };
+        return Some(Hit { act: Act::Copy(n.to_string()), title, sub: sayf!("{date} {wd} · Kopyala", "{wd}, {date} · Copy") });
+    }
+    // So long after or before a day.
+    let (from, rest, based) = (1..k.len().min(4))
+        .rev()
+        .find_map(|n| {
+            matches!(k[n], "+" | "-" | "arti" | "eksi").then(|| when::day(&k[..n].join(" "), today)).flatten().map(|d| (d, &k[n..], true))
+        })
+        .unwrap_or((today, &k[..], false));
+    let (sign, rest) = match (rest.first()?, rest.last()?) {
+        (&"+" | &"arti", _) if based => (1, &rest[1..]),
+        (&"-" | &"eksi", _) if based => (-1, &rest[1..]),
+        (_, &"sonra") => (1, &rest[..rest.len() - 1]),
+        (_, &"once" | &"ago") => (-1, &rest[..rest.len() - 1]),
+        _ => return None,
+    };
+    let owned: Vec<String> = rest.iter().map(|w| w.to_string()).collect();
+    let (used, v) = number(&owned).or_else(|| Some((1, owned.first()?.parse::<u32>().ok()? as f64)))?;
+    let n = (v.fract() == 0.0 && v <= 40_000.0).then_some(v as i64)? * sign;
+    let day = match owned[used..].iter().map(String::as_str).collect::<Vec<_>>()[..] {
+        [] if based => from + n,
+        ["gun" | "day" | "days"] => from + n,
+        ["hafta" | "week" | "weeks"] => from + 7 * n,
+        ["ay" | "month" | "months"] => months(from, n),
+        ["yil" | "sene" | "year" | "years"] => months(from, 12 * n),
+        _ => return None,
+    };
+    let (date, wd) = named(day);
+    Some(Hit { act: Act::Copy(date.clone()), title: sayf!("{date} {wd}", "{wd}, {date}"), sub: say!("Kopyala", "Copy").into() })
+}
+
+/// `n` months on; the last day of a month that is too short.
+fn months(day: i64, n: i64) -> i64 {
+    let (y, m, d) = civil_from_days(day);
+    let at = y * 12 + m - 1 + n;
+    let first = |at: i64| days_from_civil(at.div_euclid(12), at.rem_euclid(12) + 1, 1);
+    (first(at) + d - 1).min(first(at + 1) - 1)
 }
 
 // ---------- programs ----------
@@ -246,6 +367,13 @@ fn note_said(words: &[&str], keys: &[String]) -> Option<String> {
 }
 
 // ---------- sums and money ----------
+
+/// A line as one would say it ("iki bin liraya kaç dolar"), put the way [`fx_eval`] reads it.
+pub fn plain(line: &str) -> String {
+    let words: Vec<&str> = line.split_whitespace().collect();
+    let keys: Vec<String> = words.iter().map(|w| key(w)).collect();
+    asked(&words.join(" ")).unwrap_or_else(|| spoken(&words, &keys))
+}
 
 /// The sum, the conversion or the amount in another currency that the line asks for.
 fn value(words: &[&str], keys: &[String], k: &Known) -> Option<Hit> {
@@ -600,6 +728,33 @@ fn plan(words: &[&str], keys: &[String], c: Clock, k: &Known) -> Vec<Hit> {
     Vec::new()
 }
 
+/// The line as a reminder and nothing else (Ctrl+Alt+H): what `read` makes of it once the word is
+/// said, and the usual times for words it takes for something else.
+pub fn read_reminder(line: &str, c: Clock) -> Vec<Hit> {
+    let nothing = Known { apps: &[], used: &HashMap::new(), rates: None, stale: false, counting: false, playing: None };
+    let line = line.trim();
+    if line.is_empty() {
+        return Vec::new();
+    }
+    let ask = |what: &str| -> Vec<Hit> {
+        let said = if lang::english() { format!("remind me to {what}") } else { format!("{what} hatırlat") };
+        read(&said, c, &nothing).into_iter().filter(|h| matches!(h.act, Act::Remind { .. })).collect()
+    };
+    // "10 dk", "yarın 15:00": a time and nothing to say yet. A word put next to it is then all
+    // there is to say.
+    const WORD: &str = "Xx";
+    let probe = if lang::english() { format!("{WORD} {line}") } else { format!("{line} {WORD}") };
+    if ask(&probe).iter().any(|h| h.title == WORD) {
+        return Vec::new();
+    }
+    let hits = ask(line);
+    if hits.is_empty() {
+        let name = cap(line);
+        return remind::presets(c)[..3].iter().map(|p| reminder(p.1, &name, c)).collect();
+    }
+    hits
+}
+
 fn reminder(at: i64, name: &str, c: Clock) -> Hit {
     Hit {
         act: Act::Remind { at, name: name.into() },
@@ -837,6 +992,7 @@ mod tests {
             }
             Act::Note(t) => format!("note {t}"),
             Act::Media(m) => format!("media {m:?}"),
+            Act::Web(u) => format!("web {u}"),
         }
     }
 
@@ -890,6 +1046,56 @@ mod tests {
     }
 
     #[test]
+    fn the_web() {
+        for (line, want) in [
+            ("yt lofi müzik", "web https://www.youtube.com/results?search_query=lofi%20m%C3%BCzik"),
+            ("gh slint", "web https://github.com/search?q=slint"),
+            ("github.com/slint-ui/slint", "web https://github.com/slint-ui/slint"),
+            ("https://ornek.com.tr", "web https://ornek.com.tr"),
+            // not addresses
+            ("3.5", "note 3.5"),
+            ("rapor.docx", "note Rapor.docx"),
+        ] {
+            assert_eq!(first(line), want, "{line}");
+        }
+        let last = |l: &str| read_all(l).pop().unwrap();
+        assert_eq!(last("yaz için fikirler").act, Act::Web("https://www.google.com/search?q=yaz%20i%C3%A7in%20fikirler".into()));
+        // an appointment is no search
+        assert!(!matches!(last("yarın 15:00 dişçi").act, Act::Web(_)));
+    }
+
+    #[test]
+    fn days_counted() {
+        // the clock stands at Wednesday, 30 December 2026
+        for (line, want) in [
+            ("bugün + 90", "= 30 Mart 2027 Salı"),
+            ("bugün+90 gün", "= 30 Mart 2027 Salı"),
+            ("3 hafta sonra", "= 20 Ocak 2027 Çarşamba"),
+            ("45 gün önce", "= 15 Kasım 2026 Pazar"),
+            ("2 ay sonra", "= 28 Şubat 2027 Pazar"),
+            ("yılbaşına kaç gün kaldı", "= 2 gün"),
+            ("1 mayısa kaç gün var", "= 122 gün"),
+            ("1 Mayıs 2027'ye kaç gün", "= 122 gün"),
+            ("23 nisan kaç gün", "= 114 gün"),
+            ("cumaya kaç gün", "= 2 gün"),
+            ("1 ocağa kadar kaç gün var", "= 2 gün"),
+            // still what they were
+            ("3 gün sonra kargo", "event Cumartesi Tüm gün | Kargo"),
+            ("20 dk sonra", "timer 1200 "),
+        ] {
+            assert_eq!(first(line), want, "{line}");
+        }
+        for (line, want) in [
+            ("today + 90 days", "= Tuesday, 30 March 2027"),
+            ("45 days ago", "= Sunday, 15 November 2026"),
+            ("days until may 1", "= 122 days"),
+            ("how many days until new year", "= 2 days"),
+        ] {
+            assert_eq!(lang::in_english(|| first(line)), want, "{line}");
+        }
+    }
+
+    #[test]
     fn timers() {
         for (line, want) in [
             ("10 dk çay", "timer 600 Çay"),
@@ -914,6 +1120,27 @@ mod tests {
         assert_eq!((hits[1].title.as_str(), hits[1].sub.as_str()), ("Çay", "Hatırlat · Bugün 14:10"));
         assert_eq!(hits[2].act, Act::Note("10 dk çay".into()));
         assert_eq!(hits.len(), 3);
+    }
+
+    #[test]
+    fn only_a_reminder() {
+        let rows = |l: &str| -> Vec<String> {
+            let row = |h: &Hit| match &h.act {
+                Act::Remind { at, name } => format!("{} | {name}", remind::when_name(*at, clock())),
+                a => panic!("{a:?}"),
+            };
+            read_reminder(l, clock()).iter().map(row).collect()
+        };
+        assert_eq!(rows("yarın 15:00 dişçi"), ["Yarın 15:00 | Dişçi"]);
+        assert_eq!(rows("10 dk sonra çayı kapat"), ["Bugün 14:10 | Çayı kapat"]);
+        assert_eq!(rows("yarın 9da ilaç iç hatırlat"), ["Yarın 09:00 | İlaç iç"]);
+        // Without a time the usual ones; a program's name or a sum is only words here.
+        assert_eq!(rows("faturayı öde").len(), 3);
+        assert_eq!(rows("spotify")[0].split(" | ").nth(1), Some("Spotify"));
+        assert_eq!(rows("12*3").len(), 3);
+        assert_eq!(lang::in_english(|| rows("tomorrow 3 pm dentist")), ["Tomorrow 15:00 | Dentist"]);
+        assert!(lang::in_english(|| rows("tomorrow 3 pm")).is_empty());
+        assert!(rows("  ").is_empty() && rows("10 dk").is_empty() && rows("yarın 15:00").is_empty());
     }
 
     #[test]
@@ -1014,12 +1241,13 @@ mod tests {
             ("hesapp makinesi", "open Hesap Makinesi"),
             ("krom", "open Google Chrome"),
             ("spora git", "note Spora git"),
-            ("https://a.example/x", "note https://a.example/x"),
             ("ikinci el bisiklet bak", "note İkinci el bisiklet bak"),
         ] {
             assert_eq!(first(line), want, "{line}");
         }
         assert!(read_all("").is_empty() && read_all("  ").is_empty());
+        // an address keeps its small first letter
+        assert_eq!(read_all("https://a.example/x").last().map(|h| h.act.clone()), Some(Act::Note("https://a.example/x".into())));
         // Said to be opened: not a note as well.
         assert_eq!(read_all("spotify aç").len(), 1);
         assert_eq!(read_all("spo").last().map(|h| h.act.clone()), Some(Act::Note("Spo".into())));

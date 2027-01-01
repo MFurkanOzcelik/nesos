@@ -88,6 +88,7 @@ fn read(from_ms: i64, days: i64) -> Option<Vec<Appointment>> {
             AppointmentProperties::StartTime(),
             AppointmentProperties::Duration(),
             AppointmentProperties::Location(),
+            AppointmentProperties::OnlineMeetingLink(),
             AppointmentProperties::AllDay(),
             AppointmentProperties::IsCanceledMeeting(),
         ]
@@ -116,7 +117,10 @@ fn read(from_ms: i64, days: i64) -> Option<Vec<Appointment>> {
             start: (t.universal_time - EPOCH_TICKS).div_euclid(10_000),
             min: a.Duration().map_or(0, |d| d.duration / 600_000_000),
             all_day: a.AllDay().unwrap_or(false),
-            loc: a.Location().map(|h| h.to_string_lossy()).unwrap_or_default(),
+            loc: adacik_core::calendar::with_call(
+                &a.Location().map(|h| h.to_string_lossy()).unwrap_or_default(),
+                &a.OnlineMeetingLink().map(|h| h.to_string_lossy()).unwrap_or_default(),
+            ),
             cal,
         });
     }

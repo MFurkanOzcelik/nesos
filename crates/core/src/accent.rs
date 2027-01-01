@@ -143,7 +143,7 @@ pub fn on(accent: u32) -> u32 {
 
 const ON_DARK: u32 = 0x101014;
 /// The light glass over a black window, its darkest.
-const LIGHT_GLASS: u32 = 0xc7c9cc;
+pub(crate) const LIGHT_GLASS: u32 = 0xc7c9cc;
 
 fn channels(c: u32) -> [f64; 3] {
     [16, 8, 0].map(|s| (c >> s & 0xff) as f64 / 255.0)

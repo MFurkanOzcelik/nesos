@@ -55,6 +55,8 @@ pub use adacik_core::calendar::{CalCache, CalEvent, FeedStatus};
 pub struct RawEvent {
     pub title: Option<String>,
     pub loc: Option<String>,
+    /// The address of its video call, wherever the event keeps it.
+    pub call: Option<String>,
     pub uid: Option<String>,
     pub start: Option<IcsDate>,
     pub end: Option<IcsDate>,
@@ -452,6 +454,9 @@ pub fn parse_ics(text: &str, off_min: i32) -> Vec<RawEvent> {
         match name.as_str() {
             "SUMMARY" => cur.title = Some(unesc(val)),
             "LOCATION" => cur.loc = Some(unesc(val)),
+            "URL" | "DESCRIPTION" | "X-GOOGLE-CONFERENCE" | "X-MICROSOFT-SKYPETEAMSMEETINGURL" if cur.call.is_none() => {
+                cur.call = adacik_core::calendar::call(&unesc(val)).map(|c| c.0.to_string());
+            }
             "UID" => cur.uid = Some(val.to_string()),
             "DTSTART" => cur.start = ics_date(val, &params, off_min),
             "DTEND" => cur.end = ics_date(val, &params, off_min),
@@ -683,7 +688,7 @@ pub fn expand_ics(text: &str, from: i64, to: i64, src: &str, off_min: i32) -> Ve
                 start: t,
                 end: t + len,
                 all_day: ev.start.is_some_and(|s| s.all_day),
-                loc: ev.loc.clone().unwrap_or_default(),
+                loc: adacik_core::calendar::with_call(ev.loc.as_deref().unwrap_or_default(), ev.call.as_deref().unwrap_or_default()),
                 src: src.to_string(),
                 cal: None,
             });
@@ -836,6 +841,15 @@ mod tests {
         assert_eq!(ev[0].id, format!("a1@{}", utc(2024, 1, 15, 10, 0)));
         assert_eq!(ev[0].end, ev[0].start); // no DTEND/DURATION, timed -> zero length
         assert!(!ev[0].all_day);
+    }
+
+    #[test]
+    fn the_call_of_an_event() {
+        let ics = |extra: &str| format!("BEGIN:VEVENT\r\nUID:a1\r\nDTSTART:20240115T100000Z\r\nSUMMARY:x\r\n{extra}END:VEVENT\r\n");
+        let loc = |extra: &str| parse_ics(&ics(extra), 0)[0].call.clone().unwrap_or_default();
+        assert_eq!(loc("X-GOOGLE-CONFERENCE:https://meet.google.com/abc-defg-hij\r\n"), "https://meet.google.com/abc-defg-hij");
+        assert_eq!(loc("DESCRIPTION:Merhaba\\nhttps://us02web.zoom.us/j/12\r\n 34\\nGündem\r\n"), "https://us02web.zoom.us/j/1234");
+        assert_eq!(loc("DESCRIPTION:https://example.com/a\r\n"), "");
     }
 
     #[test]

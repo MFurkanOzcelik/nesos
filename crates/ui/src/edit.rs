@@ -263,6 +263,7 @@ pub(crate) fn wire(ctx: &Rc<Ctx>, ui: &Island) {
     g.on_hide(move |id: SharedString| c.edit_hide(&id));
     let c = ctx.clone();
     g.on_add(move |id: SharedString, p| c.edit_add(&id, p));
+    g.on_least_w(|id: SharedString| grid::min_span_of(&id).0.into());
     let c = ctx.clone();
     g.on_preview(move |id: SharedString, w, h| c.edit_preview(&id, w, h));
     let c = ctx.clone();

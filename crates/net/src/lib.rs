@@ -88,9 +88,15 @@ impl Net {
         });
     }
 
-    /// Exchange rates, answered with [`Event::Rates`].
+    /// Exchange rates, answered with [`Event::Rates`]: at once, and a second time with gold and
+    /// the day before (the same `fetched_at`).
     pub fn rates(&self) {
-        self.spawn(|| Event::Rates(rates::fetch(now_ms)));
+        let tx = self.tx.clone();
+        self.spawn(move || {
+            Event::Rates(rates::fetch(now_ms, |first| {
+                tx.send(Event::Rates(Some(first)));
+            }))
+        });
     }
 
     /// Translation number `seq`, answered with [`Event::Translated`].

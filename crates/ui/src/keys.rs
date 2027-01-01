@@ -1,7 +1,7 @@
 //! Global shortcuts and the pinned-open panel (main.js `globalShortcut`, app.js `setPinned`).
 //!
-//! Ctrl+Alt+N pins / unpins the panel, Ctrl+Alt+M (`settings.quickNoteKey`) opens the notes page
-//! on a new note; Ctrl+Alt+S and Ctrl+Alt+K are bars to type in (crate::song, crate::command).
+//! Each does one thing from anywhere: opens a page (`key_page`), a bar to type in (`bar`), or acts
+//! without the panel (screen text, colour, do not disturb).
 //! The decisions are in `adacik_core::hotkey`; the Win32 side is
 //! `adacik_win::register_hotkey` (WM_HOTKEY through the island window's subclass, no polling).
 
@@ -9,9 +9,9 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use adacik_core::hotkey::{self, Hotkey};
-use slint::{ComponentHandle, SharedString};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
-use crate::{Ctx, Island, Keyb, with_ctx};
+use crate::{Ctx, Island, KeyRow, Keyb, Prefs, with_ctx};
 use adacik_core::say;
 
 /// The quick note's "add" waits this long when the notes page was not on screen yet: the page
@@ -29,13 +29,17 @@ impl Ctx {
             return;
         }
         let mut have = self.hotkeys.get();
+        let mut taken = 0;
         for h in Hotkey::ALL {
             let want = h.wanted(&self.settings.borrow(), self.song_linked());
             let on = have & h.bit() != 0;
             if want && !on {
                 match adacik_win::register_hotkey(hwnd, h.id(), h.key()) {
                     Ok(()) => have |= h.bit(),
-                    Err(e) => eprintln!("adacik: shortcut {} not available (error {e})", h.label()),
+                    Err(e) => {
+                        taken |= h.bit();
+                        eprintln!("adacik: shortcut {} not available (error {e})", h.label());
+                    }
                 }
             } else if !want && on {
                 adacik_win::unregister_hotkey(hwnd, h.id());
@@ -43,6 +47,52 @@ impl Ctx {
             }
         }
         self.hotkeys.set(have);
+        self.hotkeys_taken.set(taken);
+    }
+
+    /// The settings page's rows. Shortcuts another program had are asked for once more first: it
+    /// may be gone by now.
+    pub(crate) fn hotkeys_paint(&self, ui: &Island) {
+        if self.hotkeys_taken.get() != 0 {
+            self.hotkeys_sync();
+        }
+        let s = self.settings.borrow();
+        let rows: Vec<KeyRow> = Hotkey::ALL
+            .into_iter()
+            .map(|h| KeyRow {
+                id: h.id(),
+                name: h.title().into(),
+                key: (h.key() as char).to_string().into(),
+                on: h.on(&s),
+                note: if self.hotkeys_taken.get() & h.bit() != 0 {
+                    say!("Başka uygulama kullanıyor", "Used by another app").into()
+                } else if h == Hotkey::Song && h.on(&s) && !self.song_linked() {
+                    say!("Spotify bağlanınca", "Once Spotify is connected").into()
+                } else {
+                    SharedString::new()
+                },
+            })
+            .collect();
+        // The rows on show are changed, not replaced: a new list would be made anew, and the switch
+        // just used would lose the keyboard and jump instead of sliding.
+        let shown = ui.global::<Prefs>().get_keys();
+        if shown.row_count() != rows.len() {
+            return ui.global::<Prefs>().set_keys(ModelRc::new(VecModel::from(rows)));
+        }
+        for (i, r) in rows.into_iter().enumerate() {
+            if shown.row_data(i).as_ref() != Some(&r) {
+                shown.set_row_data(i, r);
+            }
+        }
+    }
+
+    fn hotkey_toggle(&self, id: i32) {
+        let Some(h) = Hotkey::from_id(id) else { return };
+        self.update_settings(|s| h.set_on(s, !h.on(s)));
+        self.hotkeys_sync();
+        if let Some(ui) = self.ui.upgrade() {
+            self.hotkeys_paint(&ui);
+        }
     }
 
     /// Releases every registered shortcut (the app is quitting).
@@ -58,14 +108,53 @@ impl Ctx {
 
     /// WM_HOTKEY, on the UI loop.
     pub(crate) fn on_hotkey(self: &Rc<Self>, id: i32) {
-        match Hotkey::from_id(id) {
-            Some(Hotkey::Pin) => self.set_pinned(!self.pinned.get(), false),
-            // Ignored if it fires after the switch went off (a press already queued).
-            Some(Hotkey::QuickNote) if self.settings.borrow().quick_note_key => self.quick_note(),
-            Some(Hotkey::Song) if self.song_linked() => self.song_bar(),
-            Some(Hotkey::Command) if self.settings.borrow().command_key => self.cmd_bar(),
-            _ => {}
+        let Some(h) = Hotkey::from_id(id) else { return };
+        // A press already queued when its switch went off.
+        if !h.wanted(&self.settings.borrow(), self.song_linked()) {
+            return;
         }
+        match h {
+            Hotkey::Pin => self.set_pinned(!self.pinned.get(), false),
+            Hotkey::QuickNote => self.quick_note(),
+            Hotkey::Song => self.song_bar(),
+            Hotkey::Command => self.cmd_bar(false),
+            Hotkey::Reminder => self.cmd_bar(true),
+            Hotkey::Clipboard => self.key_page("clipboard", say!("Pano", "Clipboard")),
+            Hotkey::Translate => self.key_page("translate", say!("Çeviri", "Translation")),
+            Hotkey::Timer => self.key_page("timer", say!("Zamanlayıcı", "Timer")),
+            Hotkey::Shelf => self.key_page("shelf", say!("Dosya rafı", "File shelf")),
+            // Under a full-screen app the island cannot say what these did.
+            _ if self.fs_hidden.get() => {}
+            Hotkey::CaptureText => self.capture_start(true),
+            Hotkey::PickColor => self.start_pick(),
+            Hotkey::Dnd => {
+                if self.toggle_dnd() {
+                    self.toast(if self.dnd_on() {
+                        say!("Rahatsız etme açık", "Do not disturb is on")
+                    } else {
+                        say!("Rahatsız etme kapalı", "Do not disturb is off")
+                    });
+                }
+            }
+        }
+    }
+
+    /// A page from anywhere, or away with it when it is there already. It goes when the keyboard
+    /// goes elsewhere (`bar_focus`) and Esc closes it instead of going to the first page: whoever
+    /// opened it like this came from another program.
+    fn key_page(self: &Rc<Self>, view: &str, title: &str) {
+        self.bar(view, title);
+        if self.open.get()
+            && let Some(ui) = self.ui.upgrade()
+            && ui.get_view() == view
+        {
+            ui.set_key_page(view.into());
+        }
+    }
+
+    /// The page on show came with its shortcut.
+    pub(crate) fn by_key(&self) -> bool {
+        self.open.get() && self.ui.upgrade().is_some_and(|ui| !ui.get_key_page().is_empty() && ui.get_key_page() == ui.get_view())
     }
 
     /// app.js `setPinned(v, quiet)`: the flag, the header button, the panel, the message.
@@ -146,7 +235,12 @@ impl Ctx {
     pub(crate) fn bar_focus(self: &Rc<Self>, got: bool) {
         let had = self.bar_focused.replace(got && adacik_win::has_focus(self.hwnd.get()));
         let bar = self.ui.upgrade().is_some_and(|ui| matches!(ui.get_view().as_str(), "song" | crate::command::VIEW));
-        if had && !got && bar && !self.pinned.get() {
+        if !had || got || self.pinned.get() {
+            return;
+        }
+        // The shelf stays: files are dragged to it from where they are.
+        let page = self.by_key() && !self.hovering.get() && !self.held_open() && self.ui.upgrade().is_some_and(|ui| ui.get_view() != "shelf");
+        if bar || page {
             self.bar_close();
         }
     }
@@ -195,6 +289,8 @@ fn writes(t: &str) -> bool {
 
 /// The header's pin button.
 pub(crate) fn wire(ctx: &Rc<Ctx>, ui: &Island) {
+    let c = ctx.clone();
+    ui.global::<Prefs>().on_toggle_key(move |id| c.hotkey_toggle(id));
     let c = ctx.clone();
     ui.global::<Keyb>().on_writes(|t| writes(&t));
     ui.on_pin_toggle(move || c.set_pinned(!c.pinned.get(), false));

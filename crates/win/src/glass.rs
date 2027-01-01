@@ -96,12 +96,18 @@ pub struct GlassShape {
 /// Colours of the glass.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct GlassLook {
+    /// Only the wallpaper behind it, not the windows.
+    pub wallpaper: bool,
     /// Tint at the top and the bottom, `0xRRGGBB`.
     pub top: u32,
     pub bottom: u32,
     /// How much of the tint covers the blur, 0..=1.
     pub strength: f32,
     pub dark: bool,
+    /// How dark the shadow is, 0..=1 of the usual; none at 0.
+    pub shadow: f32,
+    /// The line on the edge: `0xRRGGBB`, and how much of it at the top and the bottom, 0..=1.
+    pub rim: (u32, f32, f32),
 }
 
 /// The shadow, made of gradients: straight ones along the sides, round ones in the corners. A
@@ -129,8 +135,9 @@ struct RimPart {
     stops: [CompositionColorGradientStop; 2],
 }
 
-/// The pieces of glass: the island's shell, then each bubble beside it and that bubble's panel.
-pub const PANES: usize = 5;
+/// The pieces of glass: the island's shell, then Claude's and the timer's bubble with their panels, and the
+/// bubble of the resting island.
+pub const PANES: usize = 6;
 
 struct Glass {
     hwnd: isize,
@@ -162,7 +169,8 @@ struct Pane {
     backdrop: SpriteVisual,
     shadow: Shadow,
     rim: Rim,
-    dark: Option<bool>,
+    // `dark` and `wallpaper` of the look its backdrop was made for.
+    behind: Option<(bool, bool)>,
 }
 
 thread_local! {
@@ -311,7 +319,11 @@ impl Shadow {
     fn shape(&self, x: f32, s: &GlassShape) -> Result<()> {
         let reach = (REACH * s.scale).round();
         let out = FADED * reach;
-        let top = s.y + (reach * DROP).round();
+        let drop = (reach * DROP).round();
+        let top = s.y + drop;
+        // The bottom pieces begin where the corners do. Under square ones that would be as far below
+        // the glass as the shadow falls, with nothing dark in between.
+        let bottom_r = s.bottom_r.max(drop + 2.0);
         let (right, bottom) = (x + s.w, top + s.h);
         let put = |v: &SpriteVisual, l: f32, t: f32, r: f32, b: f32| -> Result<()> {
             let mut at = v.Offset()?;
@@ -322,8 +334,8 @@ impl Shadow {
         // outer edges, and where the corners end: at the top, at the bottom
         let (ol, ot, or, ob) = ((x - out).floor(), (top - out).floor(), (right + out).ceil(), (bottom + out).ceil());
         let (tl, tr, ty) = ((x + s.top_r).round(), (right - s.top_r).round(), (top + s.top_r).round());
-        let (bl, br) = ((x + s.bottom_r).round(), (right - s.bottom_r).round());
-        let by = (bottom - s.bottom_r).round().max(ty);
+        let (bl, br) = ((x + bottom_r).round(), (right - bottom_r).round());
+        let by = (bottom - bottom_r).round().max(ty);
 
         // Along each side: the piece, then the line across the edge from full to faded. The pieces
         // at the left and right go two pixels under the glass, whose edge is a soft one.
@@ -344,8 +356,8 @@ impl Shadow {
         let corners = [
             ([ol, ot, tl, ty], (x + s.top_r, top + s.top_r), s.top_r),
             ([tr, ot, or, ty], (right - s.top_r, top + s.top_r), s.top_r),
-            ([ol, by, bl, ob], (x + s.bottom_r, bottom - s.bottom_r), s.bottom_r),
-            ([br, by, or, ob], (right - s.bottom_r, bottom - s.bottom_r), s.bottom_r),
+            ([ol, by, bl, ob], (x + bottom_r, bottom - bottom_r), bottom_r),
+            ([br, by, or, ob], (right - bottom_r, bottom - bottom_r), bottom_r),
         ];
         for ((v, b, stops), ([l, t, r, e], mid, radius)) in self.corners.iter().zip(corners) {
             put(v, l, t, r, e)?;
@@ -385,11 +397,10 @@ impl Rim {
         Ok(Rim { parts: [part()?, part()?] })
     }
 
-    fn colour(&self, dark: bool) -> Result<()> {
-        let light = if dark { 0.16 } else { 0.7 };
+    fn colour(&self, (rgb, top, bottom): (u32, f32, f32)) -> Result<()> {
         for p in &self.parts {
-            p.stops[0].SetColor(color(0xffffff, light))?;
-            p.stops[1].SetColor(color(0xffffff, light * 0.3))?;
+            p.stops[0].SetColor(color(rgb, top))?;
+            p.stops[1].SetColor(color(rgb, bottom))?;
         }
         Ok(())
     }
@@ -501,7 +512,7 @@ impl Glass {
         root.Children()?.InsertAtTop(&fill)?;
         root.Children()?.InsertAtTop(&body)?;
         let rim = Rim::new(c, &root)?;
-        let mut p = Pane { shade, root, clips, tint, stops, solid, backdrop, shadow, rim, dark: None };
+        let mut p = Pane { shade, root, clips, tint, stops, solid, backdrop, shadow, rim, behind: None };
         if let Some(l) = self.look {
             p.look(c, l)?;
         }
@@ -589,17 +600,22 @@ impl Pane {
         self.stops[0].SetColor(color(l.top, l.strength))?;
         self.stops[1].SetColor(color(l.bottom, (l.strength + 0.08).min(0.97)))?;
         self.solid.SetColor(color(l.bottom, 1.0))?;
-        self.shadow.colour(if l.dark { 1.0 } else { 0.55 })?;
-        self.rim.colour(l.dark)?;
-        if self.dark != Some(l.dark) {
+        self.shadow.colour(l.shadow * if l.dark { 1.0 } else { 0.55 })?;
+        self.shade.SetIsVisible(l.shadow > 0.0)?;
+        self.rim.colour(l.rim)?;
+        if self.behind != Some((l.dark, l.wallpaper)) {
             // The blur washes colours out; saturation puts some life back.
             let src = CompositionEffectSourceParameter::Create(h!("behind"))?;
             let fx: IGraphicsEffect =
                 Saturation { amount: if l.dark { 1.55 } else { 1.35 }, source: src }.into();
             let brush = c.CreateEffectFactory(&fx)?.CreateBrush()?;
-            brush.SetSourceParameter(h!("behind"), &c.CreateHostBackdropBrush()?)?;
+            // Windows keeps a blurred copy of the wallpaper for its own windows (Mica): nothing to
+            // load or blur here. Before Windows 11 there is none, the live one then.
+            let wall = l.wallpaper.then(|| c.TryCreateBlurredWallpaperBackdropBrush().ok()).flatten();
+            let source = wall.map_or_else(|| c.CreateHostBackdropBrush(), Ok)?;
+            brush.SetSourceParameter(h!("behind"), &source)?;
             self.backdrop.SetBrush(&brush)?;
-            self.dark = Some(l.dark);
+            self.behind = Some((l.dark, l.wallpaper));
         }
         Ok(())
     }

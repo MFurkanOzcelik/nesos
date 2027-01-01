@@ -249,6 +249,10 @@ Section "${APPNAME}"
   IntFmt $0 "0x%08X" $0
   WriteRegDWORD HKCU "${UNKEY}" "EstimatedSize" "$0"
 
+  ; Explorer keeps the pictures it has drawn: without this an update goes on showing the old icon.
+  ; SHCNE_ASSOCCHANGED, SHCNF_IDLIST.
+  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
+
   ${If} ${Silent}
     ${If} $Updated == 1
     ${OrIf} $ForceRun == 1

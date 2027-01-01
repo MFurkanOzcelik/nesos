@@ -19,7 +19,13 @@ pub struct FxCache {
     pub updated: i64,
     /// When we fetched them.
     pub fetched_at: i64,
+    /// Units of a few currencies per dollar on the last two days of another source, which has
+    /// yesterday's table too: (code, last day, day before). Only good for their relation.
+    pub days: Vec<(String, f64, f64)>,
 }
+
+/// A gram of gold as a currency. No ISO code; the table has it beside the real ones.
+pub const GOLD: &str = "GAU";
 
 impl FxCache {
     /// Reads `fxCache` from the state file's top-level keys; `None` when missing or malformed.
@@ -37,7 +43,22 @@ impl FxCache {
             rates,
             updated: int("updated"),
             fetched_at: int("fetchedAt"),
+            days: o.get("days").and_then(Value::as_object).map_or_else(Vec::new, |d| {
+                d.iter()
+                    .filter_map(|(k, v)| {
+                        let day = |i| v.get(i).and_then(Value::as_f64);
+                        Some((k.clone(), day(0)?, day(1)?))
+                    })
+                    .collect()
+            }),
         })
+    }
+
+    /// How many per cent more of `to` one `from` is worth than the day before.
+    pub fn change(&self, from: &str, to: &str) -> Option<f64> {
+        let of = |k: &str| self.days.iter().find(|d| d.0 == k).filter(|d| d.1 > 0.0 && d.2 > 0.0);
+        let (a, b) = (of(from)?, of(to)?);
+        Some(((b.1 / a.1) / (b.2 / a.2) - 1.0) * 100.0)
     }
 
     pub fn to_value(&self) -> Value {
@@ -50,6 +71,10 @@ impl FxCache {
         m.insert("rates".into(), Value::Object(rates));
         m.insert("updated".into(), self.updated.into());
         m.insert("fetchedAt".into(), self.fetched_at.into());
+        if !self.days.is_empty() {
+            let days = self.days.iter().map(|(k, a, b)| (k.clone(), Value::Array(vec![json_num(*a), json_num(*b)])));
+            m.insert("days".into(), Value::Object(days.collect()));
+        }
         Value::Object(m)
     }
 
@@ -78,6 +103,18 @@ mod tests {
         assert_eq!(c.to_value(), extra["fxCache"]);
         assert!(c.fresh(1764600000000 + TTL_MS - 1));
         assert!(!c.fresh(1764600000000 + TTL_MS));
+    }
+
+    #[test]
+    fn change_since_yesterday() {
+        let extra = json!({"fxCache": {"base": "USD", "rates": {"USD": 1}, "updated": 1, "fetchedAt": 2,
+            "days": {"USD": [1, 1], "TRY": [51, 50], "EUR": [0.5, 0.5], "GBP": [0, 1]}}});
+        let c = FxCache::from_state(extra.as_object().unwrap()).unwrap();
+        assert_eq!(c.to_value(), extra["fxCache"]);
+        assert_eq!(c.change("USD", "TRY").map(|p| (p * 100.0).round()), Some(200.0));
+        assert_eq!(c.change("EUR", "USD"), Some(0.0));
+        assert_eq!(c.change("GBP", "TRY"), None);
+        assert_eq!(c.change("GAU", "TRY"), None);
     }
 
     #[test]

@@ -5,6 +5,10 @@
 //! second watcher, on the device nodes of its container, carries the battery level Windows fills
 //! in for hands-free headsets (`{104EA319-...} 2`) and reports when it changes.
 //!
+//! The endpoint alone is not to be believed: when Bluetooth is switched off, or the PC shut down,
+//! with a headset connected, Windows leaves its endpoint "connected", also after the next start.
+//! The device nodes know better, so a headset counts only while one of them is connected too.
+//!
 //! helper.cs re-read the battery every 10 s (unknown) / 60 s (known) with `FindAllAsync`; here the
 //! watcher's `Updated` events replace that polling, so nothing runs on a timer. One worker thread
 //! in the multithreaded apartment sleeps on a channel; the WinRT handlers (on pool threads) only
@@ -31,6 +35,8 @@ const CONNECTED: &str = "System.Devices.Aep.IsConnected";
 const MAJOR: &str = "System.Devices.Aep.Bluetooth.Cod.Major";
 const CONTAINER: &str = "System.Devices.Aep.ContainerId";
 const BATTERY: &str = "{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2";
+/// `DEVPKEY_Device_IsConnected` of a device node.
+const NODE_ON: &str = "{83DA6326-97A6-4088-9453-A1923F573B29} 15";
 /// Classic Bluetooth (BR/EDR) protocol, paired devices only (helper.cs's filter).
 const AEP_FILTER: &str = "System.Devices.Aep.ProtocolId:=\"{e0cbf06c-cd8b-4647-bb8a-263b43f0f974}\" AND System.Devices.Aep.IsPaired:=System.StructuredQueryType.Boolean#True";
 
@@ -46,8 +52,11 @@ enum Msg {
     Aep { id: String, name: Option<String>, props: Props },
     AepRemoved(String),
     AepReady,
-    /// A device node of a headset's container reported its battery (or lost it: `None`).
-    Bat { container: String, node: String, bat: Option<i32> },
+    /// A device node of a headset's container was added or updated: what it told of itself.
+    Node { container: String, node: String, on: Option<bool>, bat: Option<i32> },
+    NodeRemoved { container: String, node: String },
+    /// All of the container's nodes there are now have been told.
+    NodesReady(String),
     Stop,
 }
 
@@ -116,8 +125,14 @@ fn props_of(map: windows::core::Result<IMapView<HSTRING, IInspectable>>) -> Prop
     }
 }
 
-fn battery_of(map: windows::core::Result<IMapView<HSTRING, IInspectable>>) -> Option<i32> {
-    value(&map.ok()?, BATTERY).and_then(|v| int_of(&v)).filter(|b| (0..=100).contains(b))
+fn node_msg(container: &str, id: windows::core::Result<HSTRING>, map: windows::core::Result<IMapView<HSTRING, IInspectable>>) -> windows::core::Result<Msg> {
+    let map = map?;
+    Ok(Msg::Node {
+        container: container.to_string(),
+        node: id?.to_string_lossy(),
+        on: value(&map, NODE_ON).and_then(|v| v.GetBoolean().ok()),
+        bat: value(&map, BATTERY).and_then(|v| int_of(&v)).filter(|b| (0..=100).contains(b)),
+    })
 }
 
 fn names(list: &[&str]) -> IIterable<HSTRING> {
@@ -181,41 +196,66 @@ fn aep_watch(post: &Sender<Msg>) -> windows::core::Result<Watch> {
     Ok(Watch { w, tokens: [added, updated, removed, done] })
 }
 
-/// The device nodes of one headset (its container), for the battery level.
-fn battery_watch(post: &Sender<Msg>, container: &str) -> windows::core::Result<Watch> {
+/// The device nodes of one headset (its container): whether it is really there, and its battery.
+fn node_watch(post: &Sender<Msg>, container: &str) -> windows::core::Result<Watch> {
     let w = DeviceInformation::CreateWatcherWithKindAqsFilterAndAdditionalProperties(
         &HSTRING::from(format!("System.Devices.ContainerId:=\"{{{container}}}\"")),
-        &names(&[BATTERY]),
+        &names(&[BATTERY, NODE_ON]),
         DeviceInformationKind::Device,
     )?;
     let (p, c) = (post.clone(), container.to_string());
     let added = w.Added(&TypedEventHandler::<DeviceWatcher, DeviceInformation>::new(move |_, d| {
         if let Some(d) = d.as_ref() {
-            let _ = p.send(Msg::Bat { container: c.clone(), node: d.Id()?.to_string_lossy(), bat: battery_of(d.Properties()) });
+            let _ = p.send(node_msg(&c, d.Id(), d.Properties())?);
         }
         Ok(())
     }))?;
     let (p, c) = (post.clone(), container.to_string());
     let updated = w.Updated(&TypedEventHandler::<DeviceWatcher, DeviceInformationUpdate>::new(move |_, u| {
         if let Some(u) = u.as_ref() {
-            let bat = battery_of(u.Properties());
-            // An update without the property is about something else; keep the last level.
-            if bat.is_some() {
-                let _ = p.send(Msg::Bat { container: c.clone(), node: u.Id()?.to_string_lossy(), bat });
-            }
+            let _ = p.send(node_msg(&c, u.Id(), u.Properties())?);
         }
         Ok(())
     }))?;
     let (p, c) = (post.clone(), container.to_string());
     let removed = w.Removed(&TypedEventHandler::<DeviceWatcher, DeviceInformationUpdate>::new(move |_, u| {
         if let Some(u) = u.as_ref() {
-            let _ = p.send(Msg::Bat { container: c.clone(), node: u.Id()?.to_string_lossy(), bat: None });
+            let _ = p.send(Msg::NodeRemoved { container: c.clone(), node: u.Id()?.to_string_lossy() });
         }
         Ok(())
     }))?;
-    let done = w.EnumerationCompleted(&TypedEventHandler::<DeviceWatcher, IInspectable>::new(|_, _| Ok(())))?;
+    let (p, c) = (post.clone(), container.to_string());
+    let done = w.EnumerationCompleted(&TypedEventHandler::<DeviceWatcher, IInspectable>::new(move |_, _| {
+        let _ = p.send(Msg::NodesReady(c.clone()));
+        Ok(())
+    }))?;
     w.Start()?;
     Ok(Watch { w, tokens: [added, updated, removed, done] })
+}
+
+/// What a headset's device nodes have told so far: (connected, battery) of each.
+#[derive(Default)]
+struct Nodes {
+    list: HashMap<String, (bool, Option<i32>)>,
+    ready: bool,
+}
+
+impl Nodes {
+    /// An update tells only what changed; the rest stays.
+    fn put(&mut self, node: String, on: Option<bool>, bat: Option<i32>) {
+        let n = self.list.entry(node).or_default();
+        n.0 = on.unwrap_or(n.0);
+        n.1 = bat.or(n.1);
+    }
+
+    /// `None`: not known yet. A headset without any node is taken at its endpoint's word.
+    fn on(&self) -> Option<bool> {
+        self.ready.then(|| self.list.is_empty() || self.list.values().any(|n| n.0))
+    }
+
+    fn battery(&self) -> i32 {
+        self.list.values().filter_map(|n| n.1).max().unwrap_or(-1)
+    }
 }
 
 struct Dev {
@@ -228,8 +268,8 @@ struct Dev {
 fn run(tx: EventSender, post: Sender<Msg>, rx: Receiver<Msg>) {
     let Ok(aep) = aep_watch(&post) else { return };
     let mut devs: HashMap<String, Dev> = HashMap::new();
-    // Container -> its watcher and the battery each of its nodes reported.
-    let mut bats: HashMap<String, (Watch, HashMap<String, i32>)> = HashMap::new();
+    // By container, for the headsets whose endpoint says connected.
+    let mut heads: HashMap<String, (Watch, Nodes)> = HashMap::new();
     let mut sent: HashMap<String, String> = HashMap::new();
     let mut ready = false;
     while let Ok(m) = rx.recv() {
@@ -254,24 +294,31 @@ fn run(tx: EventSender, post: Sender<Msg>, rx: Receiver<Msg>) {
                 devs.remove(&id);
             }
             Msg::AepReady => ready = true,
-            Msg::Bat { container, node, bat } => {
-                if let Some((_, nodes)) = bats.get_mut(&container) {
-                    match bat {
-                        Some(b) => nodes.insert(node, b),
-                        None => nodes.remove(&node),
-                    };
+            Msg::Node { container, node, on, bat } => {
+                if let Some((_, n)) = heads.get_mut(&container) {
+                    n.put(node, on, bat);
+                }
+            }
+            Msg::NodeRemoved { container, node } => {
+                if let Some((_, n)) = heads.get_mut(&container) {
+                    n.list.remove(&node);
+                }
+            }
+            Msg::NodesReady(container) => {
+                if let Some((_, n)) = heads.get_mut(&container) {
+                    n.ready = true;
                 }
             }
         }
-        // Battery watchers exactly for the connected audio devices.
+        // Node watchers exactly for the audio devices whose endpoint says connected.
         let want: Vec<String> =
             devs.values().filter(|d| d.on && d.major == 4).filter_map(|d| d.container.clone()).collect();
-        bats.retain(|c, _| want.contains(c));
+        heads.retain(|c, _| want.contains(c));
         for c in want {
-            if !bats.contains_key(&c)
-                && let Ok(w) = battery_watch(&post, &c)
+            if !heads.contains_key(&c)
+                && let Ok(w) = node_watch(&post, &c)
             {
-                bats.insert(c, (w, HashMap::new()));
+                heads.insert(c, (w, Nodes::default()));
             }
         }
         if !ready {
@@ -279,14 +326,13 @@ fn run(tx: EventSender, post: Sender<Msg>, rx: Receiver<Msg>) {
         }
         let mut list: Vec<(String, BtDevice)> = devs
             .iter()
-            .map(|(id, d)| {
-                let bat = d
-                    .container
-                    .as_ref()
-                    .and_then(|c| bats.get(c))
-                    .and_then(|(_, nodes)| nodes.values().copied().max())
-                    .unwrap_or(-1);
-                (id.clone(), BtDevice { name: d.name.clone(), major: d.major, on: d.on, bat })
+            .filter_map(|(id, d)| {
+                let nodes = d.container.as_ref().and_then(|c| heads.get(c)).map(|(_, n)| n);
+                // Left out until its nodes have answered: a moment of "disconnected" at the start
+                // would make a banner of a headset that was there all along.
+                let on = d.on && nodes.map_or(Some(true), Nodes::on)?;
+                let bat = nodes.map_or(-1, Nodes::battery);
+                Some((id.clone(), BtDevice { name: d.name.clone(), major: d.major, on, bat }))
             })
             .collect();
         list.sort_by(|a, b| a.0.cmp(&b.0));
@@ -294,7 +340,7 @@ fn run(tx: EventSender, post: Sender<Msg>, rx: Receiver<Msg>) {
             tx.send(Event::Headset(r));
         }
     }
-    drop(bats);
+    drop(heads);
     drop(aep);
 }
 
@@ -317,4 +363,44 @@ fn scripted(tx: EventSender, rx: Receiver<Msg>) {
         }
     }
     let _ = rx.recv();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nodes_decide() {
+        let mut n = Nodes::default();
+        n.put("a".into(), Some(false), Some(68));
+        assert_eq!(n.on(), None);
+        n.ready = true;
+        // the endpoint said connected, every node says it is gone
+        assert_eq!(n.on(), Some(false));
+        n.put("b".into(), Some(true), None);
+        assert_eq!((n.on(), n.battery()), (Some(true), 68));
+        // an update about something else changes neither
+        n.put("b".into(), None, None);
+        n.put("a".into(), None, Some(55));
+        assert_eq!((n.on(), n.battery()), (Some(true), 55));
+        n.put("b".into(), Some(false), None);
+        assert_eq!(n.on(), Some(false));
+        assert_eq!(Nodes { ready: true, ..Default::default() }.on(), Some(true));
+    }
+
+    /// What the watcher says about this PC's headsets. Meant for the state it once got wrong: a
+    /// headset was connected, then Bluetooth was switched off, and nothing may be reported.
+    /// `cargo test -p adacik-win --lib headset -- --ignored --nocapture`
+    #[test]
+    #[ignore = "depends on the PC"]
+    fn headsets_of_this_pc() {
+        let (tx, rx) = adacik_core::event::channel();
+        let _watch = spawn_headset_watch(tx);
+        std::thread::sleep(Duration::from_secs(4));
+        rx.drain(|e| {
+            if let Event::Headset(r) = e {
+                println!("{} connected: {} battery: {} at start: {}", r.name, r.on, r.bat, r.first);
+            }
+        });
+    }
 }

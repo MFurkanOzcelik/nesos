@@ -8,17 +8,20 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use adacik_core::clips::{self, Clip, Content, Copied};
+use adacik_core::clips::{self, Clip, Content, Copied, Kind};
+use adacik_core::smart;
 use adacik_core::event::{Patch, Pixels};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::smooth::Shows;
-use crate::{ClipChip, ClipLine, Clips, Ctx, Island, now_ms, with_ctx};
+use crate::{ClipLine, ClipRow, Clips, Ctx, Island, now_ms, with_ctx};
 use adacik_core::{say, sayf};
 
 /// Characters of a text handed to the page / tile: they show two lines / one line of it, and a
 /// copied log can be a megabyte.
 const SHOWN_CHARS: usize = 400;
+/// ... and to the view beside the list, which scrolls.
+const VIEW_CHARS: usize = 20_000;
 
 pub(crate) struct ClipsState {
     pub(crate) list: Vec<Clip>,
@@ -26,6 +29,11 @@ pub(crate) struct ClipsState {
     /// The `clips` folder (image files); `None` when nothing is saved.
     dir: Option<PathBuf>,
     query: String,
+    /// The filter's choice (`clips::ALL`, a `clips::Kind`, `clips::PINNED`).
+    only: i32,
+    /// The chosen entry's id; what the large view shows, and its picture by hash.
+    sel: String,
+    picture: Option<(String, slint::Image)>,
     /// Decoded thumbnails by image hash, only while the page is open.
     thumbs: HashMap<String, slint::Image>,
     /// Hashes already asked for while the page is open.
@@ -42,6 +50,9 @@ impl ClipsState {
             ctl,
             dir,
             query: String::new(),
+            only: clips::ALL,
+            sel: String::new(),
+            picture: None,
             thumbs: HashMap::new(),
             asked: Default::default(),
             shown: Vec::new(),
@@ -53,13 +64,6 @@ impl ClipsState {
     fn new_id(&mut self) -> String {
         new_id(now_ms(), &mut self.salt)
     }
-}
-
-/// Panel height of the clipboard page (drawClips `fit()`): header, the search bar, 1 to 3 rows of
-/// 84 px chips with 8 px between them; capped at the page maximum (the list scrolls past it).
-pub(crate) fn page_h(rows: usize) -> f64 {
-    let rows = rows.clamp(1, 3) as f64;
-    (crate::PAGE_TOP + 40.0 + rows * 84.0 + (rows - 1.0) * 8.0).min(crate::PAGE_MAX_H)
 }
 
 fn base36(mut n: u64) -> String {
@@ -91,7 +95,11 @@ pub(crate) fn new_id(now: i64, salt: &mut u64) -> String {
 }
 
 fn prefix(t: &str) -> &str {
-    match t.char_indices().nth(SHOWN_CHARS) {
+    cut(t, SHOWN_CHARS)
+}
+
+fn cut(t: &str, chars: usize) -> &str {
+    match t.char_indices().nth(chars) {
         Some((i, _)) => &t[..i],
         None => t,
     }
@@ -100,6 +108,27 @@ fn prefix(t: &str) -> &str {
 fn pixels_image(p: &Pixels) -> slint::Image {
     let px = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(&p.rgba, p.w, p.h);
     slint::Image::from_rgba8(px)
+}
+
+/// What kind of thing an entry is, in words.
+fn kind_name(k: Kind) -> &'static str {
+    match k {
+        Kind::Text => say!("Metin", "Text"),
+        Kind::Link => say!("Bağlantı", "Link"),
+        Kind::Image => say!("Görsel", "Picture"),
+        Kind::Color => say!("Renk", "Colour"),
+        Kind::Code => say!("Kod", "Code"),
+    }
+}
+
+/// A link without what every link begins with.
+fn bare(t: &str) -> &str {
+    let t = t.strip_prefix("https://").or(t.strip_prefix("http://")).unwrap_or(t);
+    t.strip_prefix("www.").unwrap_or(t).trim_end_matches('/')
+}
+
+fn swatch(t: &str) -> slint::Color {
+    smart::color(t.trim()).map_or(slint::Color::default(), |(c, _)| slint::Color::from_argb_encoded(0xff00_0000 | c))
 }
 
 impl Ctx {
@@ -210,94 +239,221 @@ impl Ctx {
         self.clips_draw(&ui);
     }
 
-    /// drawClips: the chips for the query and the page's height for them.
+    /// The list for the search and the filter.
     fn clips_draw(&self, ui: &Island) {
         let now = now_ms();
-        let (chips, ask) = {
+        let (rows, ask) = {
             let mut st = self.clips.borrow_mut();
-            let idx = clips::page_list(&st.list, &st.query);
+            let idx = clips::page_list(&st.list, &st.query, st.only);
             let mut ask = Vec::new();
-            let mut chips = Vec::with_capacity(idx.len());
+            let mut rows = Vec::with_capacity(idx.len());
             let mut shown = Vec::with_capacity(idx.len());
             for i in idx {
                 let c = &st.list[i];
-                let ago = clips::ago(c.at, now);
-                let chip = match &c.content {
-                    Content::Text(t) => ClipChip {
-                        id: c.id.as_str().into(),
-                        text: clips::one_line(prefix(t)).into(),
-                        image: false,
-                        thumb: slint::Image::default(),
-                        has_thumb: false,
-                        meta: format!("{} karakter · {ago}", clips::js_len(t)).into(),
-                        pinned: c.pinned,
-                    },
+                let kind = c.kind();
+                let mut row = ClipRow {
+                    id: c.id.as_str().into(),
+                    kind: kind as i32,
+                    sub: kind_name(kind).into(),
+                    time: clips::ago(c.at, now).into(),
+                    pinned: c.pinned,
+                    ..ClipRow::default()
+                };
+                match &c.content {
+                    Content::Text(t) => {
+                        let line = clips::one_line(prefix(t.trim_start()));
+                        row.title = if kind == Kind::Link { bare(&line) } else { line.as_str() }.into();
+                        row.color = swatch(&line);
+                    }
                     Content::Image { hash, w, h } => {
                         let thumb = st.thumbs.get(hash).cloned();
                         if thumb.is_none() && !st.asked.contains(hash) {
                             ask.push(hash.clone());
                         }
-                        ClipChip {
-                            id: c.id.as_str().into(),
-                            text: SharedString::new(),
-                            image: true,
-                            has_thumb: thumb.is_some(),
-                            thumb: thumb.unwrap_or_default(),
-                            meta: sayf!("Görsel · {w}×{h} · {ago}", "Picture · {w}×{h} · {ago}").into(),
-                            pinned: c.pinned,
-                        }
+                        row.title = kind_name(kind).into();
+                        row.sub = format!("{w} × {h}").into();
+                        row.has_thumb = thumb.is_some();
+                        row.thumb = thumb.unwrap_or_default();
                     }
-                };
+                }
                 shown.push(c.id.clone());
-                chips.push(chip);
+                rows.push(row);
             }
             st.asked.extend(ask.iter().cloned());
+            if !shown.contains(&st.sel) {
+                st.sel = shown.first().cloned().unwrap_or_default();
+            }
             st.shown = shown;
-            (chips, ask)
+            (rows, ask)
         };
-        let h = page_h(chips.len().div_ceil(4));
-        ui.global::<Clips>().set_chips(ModelRc::new(VecModel::from(chips)));
+        let g = ui.global::<Clips>();
+        g.set_rows(ModelRc::new(VecModel::from(rows)));
+        g.set_any(!self.clips.borrow().list.is_empty());
+        g.set_drawn(g.get_drawn().wrapping_add(1));
         if !ask.is_empty()
             && let Some(ctl) = &self.clips.borrow().ctl
         {
             ctl.thumbs(ask);
         }
-        if self.clip_page_h.replace(h) != h {
-            self.apply_view_size(ui);
+        self.clips_view(ui);
+    }
+
+    /// The chosen entry: its row, and the large view beside the list while that is on.
+    fn clips_view(&self, ui: &Island) {
+        let g = ui.global::<Clips>();
+        let on = self.settings.borrow().clip_preview;
+        g.set_preview(on);
+        let mut st = self.clips.borrow_mut();
+        let at = st.shown.iter().position(|id| *id == st.sel);
+        g.set_sel(at.map_or(-1, |i| i32::try_from(i).unwrap_or(-1)));
+        let Some(c) = st.list.iter().find(|c| c.id == st.sel).filter(|_| on) else {
+            st.picture = None;
+            g.set_text(SharedString::new());
+            g.set_picture(slint::Image::default());
+            return;
+        };
+        let (kind, ago) = (c.kind(), clips::ago(c.at, now_ms()));
+        g.set_kind(kind as i32);
+        g.set_pinned(c.pinned);
+        match &c.content {
+            Content::Text(t) => {
+                let n = clips::js_len(t);
+                let long = cut(t, VIEW_CHARS);
+                g.set_text(if long.len() < t.len() { format!("{long}…").into() } else { t.as_str().into() });
+                g.set_color(swatch(t));
+                g.set_meta(match smart::color(t.trim()).filter(|_| kind == Kind::Color) {
+                    Some((_, other)) => format!("{other} · {ago}"),
+                    None => sayf!("{n} karakter · {ago}", "{n} characters · {ago}"),
+                }.into());
+                g.set_picture(slint::Image::default());
+                st.picture = None;
+            }
+            Content::Image { hash, w, h } => {
+                g.set_text(SharedString::new());
+                g.set_meta(format!("{w} × {h} · {ago}").into());
+                let hash = hash.clone();
+                // The thumbnail until the real one is there.
+                let (img, have) = match &st.picture {
+                    Some((k, img)) if *k == hash => (img.clone(), true),
+                    _ => (st.thumbs.get(&hash).cloned().unwrap_or_default(), false),
+                };
+                g.set_picture(img);
+                if !have {
+                    st.picture = None;
+                    if let Some(ctl) = &st.ctl {
+                        ctl.picture(&hash);
+                    }
+                }
+            }
         }
     }
 
-    pub(crate) fn clips_page_h(&self) -> f64 {
-        self.clip_page_h.get()
+    pub(crate) fn on_clip_picture(&self, hash: String, p: &Pixels) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        {
+            let mut st = self.clips.borrow_mut();
+            // Another entry was chosen meanwhile, or the page is gone.
+            if st.shown.is_empty() || st.list.iter().find(|c| c.id == st.sel).and_then(Clip::hash) != Some(hash.as_str()) {
+                return;
+            }
+            st.picture = Some((hash, pixels_image(p)));
+        }
+        self.clips_view(&ui);
     }
 
     pub(crate) fn clips_enter(&self, ui: &Island) {
-        ui.global::<Clips>().set_query(self.clips.borrow().query.as_str().into());
+        {
+            let mut st = self.clips.borrow_mut();
+            (st.query, st.sel, st.only) = (String::new(), String::new(), clips::ALL);
+        }
+        let g = ui.global::<Clips>();
+        g.set_query(SharedString::new());
+        g.set_only(clips::ALL);
         self.clips_draw(ui);
     }
 
-    /// Thumbnails and chips go with the page.
+    /// Thumbnails, the large picture and the rows go with the page.
     pub(crate) fn clips_leave(&self, ui: &Island) {
         {
             let mut st = self.clips.borrow_mut();
             st.thumbs = HashMap::new();
             st.asked.clear();
             st.shown = Vec::new();
+            st.picture = None;
         }
-        ui.global::<Clips>().set_chips(ModelRc::default());
+        let g = ui.global::<Clips>();
+        g.set_rows(ModelRc::default());
+        g.set_text(SharedString::new());
+        g.set_picture(slint::Image::default());
     }
 
     fn clips_search(&self, q: &str) {
-        self.clips.borrow_mut().query = q.to_string();
+        {
+            let mut st = self.clips.borrow_mut();
+            st.query = q.to_string();
+            // The best match is the chosen one: Enter takes it.
+            st.sel.clear();
+        }
         if let Some(ui) = self.ui.upgrade() {
-            // The empty-state text ("Eşleşen öğe yok" vs "Henüz bir şey kopyalanmadı") reads it.
             ui.global::<Clips>().set_query(q.trim().into());
             self.clips_draw(&ui);
         }
     }
 
+    fn clips_only(&self, only: i32) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        {
+            let mut st = self.clips.borrow_mut();
+            st.only = only;
+            st.sel.clear();
+        }
+        ui.global::<Clips>().set_only(only);
+        self.clips_draw(&ui);
+    }
+
+    fn clips_choose(&self, id: &str) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        self.clips.borrow_mut().sel = id.to_string();
+        self.clips_view(&ui);
+    }
+
+    /// Up and down in the search.
+    fn clips_step(&self, by: i32) {
+        let id = {
+            let st = self.clips.borrow();
+            let at = st.shown.iter().position(|id| *id == st.sel).map_or(0, |i| i.saturating_add_signed(by as isize));
+            st.shown.get(at.min(st.shown.len().saturating_sub(1))).cloned()
+        };
+        if let Some(id) = id {
+            self.clips_choose(&id);
+        }
+    }
+
+    fn clips_open(&self, id: &str) {
+        let st = self.clips.borrow();
+        let Some(c) = st.list.iter().find(|c| c.id == id && c.kind() == Kind::Link) else { return };
+        if let Content::Text(t) = &c.content {
+            let t = t.trim();
+            adacik_win::launch(&if t.contains("://") { t.to_string() } else { format!("https://{t}") });
+        }
+    }
+
+    fn clips_toggle_view(&self) {
+        self.update_settings(|s| s.clip_preview = !s.clip_preview);
+        if let Some(ui) = self.ui.upgrade() {
+            self.clips_view(&ui);
+        }
+    }
+
     /// `clips:copy`: back onto the clipboard, then "Kopyalandı" / "Kopyalanamadı".
-    fn clips_copy(&self, id: &str) {
+    /// Opened with its shortcut from another program: that is where the copied thing is to go.
+    fn clips_back(self: &Rc<Self>) {
+        if self.by_key() && !self.pinned.get() {
+            self.bar_close();
+        }
+    }
+
+    fn clips_copy(self: &Rc<Self>, id: &str) {
         let (text, hash) = {
             let st = self.clips.borrow();
             let Some(c) = st.list.iter().find(|c| c.id == id) else { return };
@@ -309,6 +465,7 @@ impl Ctx {
         if let Some(t) = text {
             let hwnd = self.hwnd.get();
             let ok = hwnd != 0 && adacik_win::set_clipboard_text(hwnd, &t);
+            self.clips_back();
             self.toast(if ok { say!("Kopyalandı", "Copied") } else { say!("Kopyalanamadı", "Could not copy") });
             return;
         }
@@ -318,6 +475,7 @@ impl Ctx {
             Some(ctl) => ctl.copy_image(&hash, |ok| {
                 // Err only when the event loop is gone; nobody to tell then.
                 let _ = slint::invoke_from_event_loop(move || {
+                    with_ctx(|ctx| ctx.clips_back());
                     with_ctx(|ctx| ctx.toast(if ok { say!("Kopyalandı", "Copied") } else { say!("Kopyalanamadı", "Could not copy") }));
                 });
             }),
@@ -336,7 +494,14 @@ impl Ctx {
     }
 
     fn clips_remove(&self, id: &str) {
-        let r = clips::remove(&mut self.clips.borrow_mut().list, id);
+        let r = {
+            let mut st = self.clips.borrow_mut();
+            // The next one takes the place of the one that goes (the last one's: the one above).
+            if let Some(i) = st.shown.iter().position(|s| *s == st.sel).filter(|_| st.sel == id) {
+                st.sel = st.shown.get(i + 1).or_else(|| i.checked_sub(1).and_then(|i| st.shown.get(i))).cloned().unwrap_or_default();
+            }
+            clips::remove(&mut st.list, id)
+        };
         if let Some(gone) = r {
             self.clips_changed(gone.into_iter().collect());
         }
@@ -360,6 +525,16 @@ pub(crate) fn wire(ctx: &Rc<Ctx>, ui: &Island) {
     g.on_pin(move |id: SharedString| c.clips_pin(&id));
     let c = ctx.clone();
     g.on_remove(move |id: SharedString| c.clips_remove(&id));
+    let c = ctx.clone();
+    g.on_choose(move |id: SharedString| c.clips_choose(&id));
+    let c = ctx.clone();
+    g.on_step(move |by| c.clips_step(by));
+    let c = ctx.clone();
+    g.on_filter(move |k| c.clips_only(k));
+    let c = ctx.clone();
+    g.on_open(move |id: SharedString| c.clips_open(&id));
+    let c = ctx.clone();
+    g.on_toggle_preview(move || c.clips_toggle_view());
     let c = ctx.clone();
     g.on_clear(move || {
         c.clips_clear();
@@ -389,5 +564,6 @@ mod tests {
         let long = "ğ".repeat(1000);
         assert_eq!(prefix(&long).chars().count(), SHOWN_CHARS);
         assert_eq!(prefix("kısa"), "kısa");
+        assert_eq!(bare("https://www.ornek.com/a/"), "ornek.com/a");
     }
 }

@@ -105,6 +105,31 @@ fn image_of(p: &Pixels) -> slint::Image {
     slint::Image::from_rgba8(slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(&p.rgba, p.w, p.h))
 }
 
+/// A rounded rectangle of `w` by `h` in dashes, as path commands. The gaps are spread so that
+/// every straight side begins and ends with half a dash and the corners stay whole.
+fn dashes(w: f32, h: f32, r: f32) -> String {
+    use std::fmt::Write as _;
+    const DASH: f32 = 6.0;
+    const GAP: f32 = 5.0;
+    let mut s = String::new();
+    let mut side = |x: f32, y: f32, dx: f32, dy: f32, len: f32| {
+        let n = ((len / (DASH + GAP)).round()).max(1.0);
+        let step = len / n;
+        for i in 0..n as usize {
+            let from = i as f32 * step + GAP / 2.0;
+            let to = from + step - GAP;
+            // Err: never, a String takes everything.
+            let _ = write!(s, "M{:.1} {:.1}L{:.1} {:.1}", x + dx * from, y + dy * from, x + dx * to, y + dy * to);
+        }
+    };
+    side(r, 0.0, 1.0, 0.0, w - 2.0 * r);
+    side(w, r, 0.0, 1.0, h - 2.0 * r);
+    side(w - r, h, -1.0, 0.0, w - 2.0 * r);
+    side(0.0, h - r, 0.0, -1.0, h - 2.0 * r);
+    let _ = write!(s, "M0 {r}A{r} {r} 0 0 1 {r} 0M{} 0A{r} {r} 0 0 1 {w} {r}M{w} {}A{r} {r} 0 0 1 {} {h}M{r} {h}A{r} {r} 0 0 1 0 {}", w - r, h - r, w - r, h - r);
+    s
+}
+
 impl Ctx {
     fn shelf_save(&self) {
         let v = shelf::to_value(&self.shelf.borrow().list);
@@ -384,6 +409,28 @@ impl Ctx {
         std::mem::replace(&mut self.shelf.borrow_mut().drag_in, false)
     }
 
+    /// "Dosya seç": the panel stays open behind the dialog.
+    fn shelf_browse(&self) {
+        if self.choosing.replace(true) {
+            return;
+        }
+        let started = adacik_win::browse_files(self.hwnd.get(), move |paths| {
+            // Err only when the event loop is gone.
+            let _ = slint::invoke_from_event_loop(move || {
+                crate::with_ctx(|ctx| {
+                    ctx.choosing.set(false);
+                    if !paths.is_empty() {
+                        ctx.shelf_add(&paths);
+                    }
+                    ctx.keep_open();
+                })
+            });
+        });
+        if !started {
+            self.choosing.set(false);
+        }
+    }
+
     /// Adds dropped files (`addShelfFiles`), shown or not.
     pub(crate) fn shelf_add(&self, paths: &[String]) {
         let n = {
@@ -491,4 +538,12 @@ pub(crate) fn wire(ctx: &Rc<Ctx>, ui: &Island) {
     g.on_share_stop(move || c.share_end());
     let c = ctx.clone();
     g.on_share_copy(move || c.share_copy());
+    let c = ctx.clone();
+    g.on_browse(move || c.shelf_browse());
+    let weak = ui.as_weak();
+    g.on_frame(move |w, h| {
+        if let Some(ui) = weak.upgrade() {
+            ui.global::<Shelf>().set_dashes(dashes(w, h, 10.0).into());
+        }
+    });
 }

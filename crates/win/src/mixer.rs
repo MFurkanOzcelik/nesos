@@ -301,7 +301,7 @@ fn watch(tx: &EventSender, rx: &Receiver<Msg>, mtx: Sender<Msg>) {
 }
 
 /// Reads the programs' icons at `px` physical pixels on a short-lived thread and answers with
-/// [`Event::MixerIcons`]; programs without one are left out.
+/// [`Event::MixerIcons`]; programs without one are left out. Also for the system monitor.
 pub fn mixer_icons(tx: EventSender, paths: Vec<String>, px: u32) {
     let run = move || {
         // SAFETY: COM for the shell on this thread, released before it ends. Single-threaded: some

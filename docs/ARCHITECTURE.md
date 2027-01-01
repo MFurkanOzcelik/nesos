@@ -78,7 +78,7 @@ iç dolgu, aralık, ikon/kontrol boyutu ve sütun genişliklerinden. Tıklama he
   kapalı ölçüler `core::closed::size` / `IDLE` / `IDLE_NEAR`, boşta hover bölgeleri bunlardan türer.
 - Alt sayfa başlığı 66 yerine 54 px (`ui::PAGE_TOP`); aynı içerik alanı 12 px daha kısa panel.
 - Sığmayanlar içeride kayar, ana eylemler sabit kalır: ayarlar (iki sütun kayar, düğme satırı
-  altta), QR (seçenekler kayar, Kopyala/PNG/SVG altta), bağlı takvimler (besleme listesi kayar),
+  altta), bağlı takvimler (besleme listesi kayar),
   hızlı başlat (3 satırdan fazlası kayar), pano ve bildirimler (liste zaten kayıyordu). Hesap makinesi
   yoğunlaştırıldı (38 px tuşlar, 76 px ekran).
 - Hava kartı yalnızca 3 satırda dikey (2 satırda tek satır düzeni; 106 px'e dikey içerik sığmıyor).
@@ -152,7 +152,7 @@ sistemin yazı tipine (Segoe UI) düşer. Arayüz 400/500/600 kullanır.
   `EVENT_SYSTEM_FOREGROUND` + yalnızca ön plandaki sürece bağlı `EVENT_OBJECT_LOCATIONCHANGE` +
   `WM_DISPLAYCHANGE`). Rahatsız etme: WNF aboneliği (`RtlSubscribeWnfStateChangeNotification`, ntdll'den
   dinamik); geri çağrı ntdll iş parçacığında, doğrudan `EventSender`'a yazar. 3 sn süzgeç UI'da.
-- **Saat:** UI'da tek `slint::Timer`, dakika sınırının 40 ms sonrasına tek atış; yalnızca info hapı
+- **Saat:** UI'da tek `slint::Timer`, dakika (saniye gösteriliyorsa saniye) sınırının 40 ms sonrasına tek atış; yalnızca info hapı
   görünürken (ekran açık, kilitsiz, tam ekranda gizli değil) kurulur.
 - **Medya + ses (Aşama 3b):** `adacik-media` iş parçacığı (MTA), kanalda uyur. GSMTC olayları ve
   `IMMNotificationClient` yalnızca kanala mesaj atar; ses düzeyi geri çağrısı doğrudan UI'a yazar.
@@ -181,7 +181,7 @@ sistemin yazı tipine (Segoe UI) düşer. Arayüz 400/500/600 kullanır.
   oynatıcılar kapağı olay göndermeden geç koyuyor; Electron 20 sn boyunca ~2 sn'de bir okuyordu).
   UI → medya: `win::MediaControl` (`core::event::MediaCommand`).
 - **Bas dalgası (2026-12-08):** kapalı mini hapta, hap görünür + çalıyor + `settings.bass` (varsayılan
-  açık) + hareket azaltma kapalıyken (`Island.wants-bass`) `win::BassWatch` bir `adacik-bass` iş
+  kapalı, kullanıcı kararı 2027-01-01) + hareket azaltma kapalıyken (`Island.wants-bass`) `win::BassWatch` bir `adacik-bass` iş
   parçacığı açar; koşul bozulunca durdurma olayı tetiklenir, iş parçacığı çıkar. WASAPI loopback
   (varsayılan çıkış, `eRender/eMultimedia`, paylaşımlı mod, `AUDCLNT_STREAMFLAGS_EVENTCALLBACK`):
   `WaitForMultipleObjects` paket olayı + durdurma + "varsayılan aygıt değişti" (`IMMNotificationClient`)
@@ -209,6 +209,9 @@ sistemin yazı tipine (Segoe UI) düşer. Arayüz 400/500/600 kullanır.
   ayrıştırılarak (`notif::read_icons`, diğer değerler `IgnoredAny`) okunur, en çok 48 adet 64 px RGBA
   (≤0,75 MB), panel kapanınca adadaki hariç bırakılır. Kayıt: `Command::Patch` (`Set` /
   `MapInsert`), Saver aynı 300 ms debounce ile dosyayı yeniden okuyup uygular.
+  Giriş kodu (`notif::login_code`): "kod, doğrulama, code…" kelimesine yakın 4–8 hane adada kopyalama düğmesi olur,
+  bildirim 12 sn kalır, geçmiş kartında da durur. Kod ayrıca saklanmaz ve loga yazılmaz. `notifMute`: seçilen
+  uygulamanın bildirimi adada çıkmaz, geçmişe yazılır; anahtarı uygulama süzülünce sayfanın üstündedir.
   Ölçüm (release, kapalı, medya çalarken, 2 tur A/B): private +0,85 MB, WS +2,7 MB, +2-3 iş parçacığı.
 - **Pencere boyutu sayfaya göre:** her sayfanın kendi panel ölçüsü var (`ui::page_size`; aşağıdaki
   "Sıkı düzen" kararıyla en çok 640×360; tablosu olmayan sayfa ana ızgaranınkini). Pencere sabit
@@ -230,12 +233,18 @@ sistemin yazı tipine (Segoe UI) düşer. Arayüz 400/500/600 kullanır.
     `PlaySoundW` ile çalınır, iş parçacığıyla bırakılır), sessiz Windows bildirimi (bildirim iş
     parçacığında `ToastNotificationManager`, AUMID `com.adacik.app`; dinleyici kendi bildirimimizi
     almaz); balon ayardan kapalıysa ya da süre yeniden başladıysa adada kısa mesaj (toast). Kapalıyken toast için pencere bölgesi 1,7 sn hapın altına uzar.
+  - **Metin araçları** (2027-01-01): sayfa düzenlenebilir bir alandır, açılınca kopyalanan metin içindedir
+    (≤50 KB); on araç üç grupta, her biri alandaki metni değiştirir, "Geri al" en çok 20 adım döner. Elle
+    yazılan metin oturum boyunca kalır, yalnız bakılan kalmaz. Pano yalnız "Kopyala" ile yazılır.
   - **Renk seçici:** `win::pick_color` kendi iş parçacığında: imlecin olduğu ekran bir kez `BitBlt`
     ile dondurulur, en üstte tam ekran bir pencere onu ve 11×11 piksellik büyüteci GDI ile çizer;
     yalnızca fare/ok tuşu hareketinde iki büyüteç dikdörtgeni yeniden boyanır. Ada çekimden önce boş
     pencere bölgesiyle gizlenir (gizlemek ön planı başka uygulamaya verir, seçici klavyeyi alamaz).
     Ekran kopyası (1920×1080'de 8 MB) seçici kapanınca bırakılır.
-  - **QR:** `qr_svg` → `Image::load_from_svg_data` (Slint'in `svg` özelliği arka uçla zaten açık; ek
+  - **QR:** önce tür seçilir (bağlantı, Wi-Fi, kişi, metin), kodun metnini `qr::payload` kurar: Wi-Fi
+    `WIFI:T:WPA;S:…;P:…;;`, kişi vCard 3.0, şemasız adrese `https://`. Yazılanlar yalnız bellekte durur
+    (Wi-Fi parolası hiçbir yere kaydedilmez). Desen, köşe, arka plan ve alt yazı renk satırının sonundaki düğmenin
+    altında. `qr_svg` → `Image::load_from_svg_data` (Slint'in `svg` özelliği arka uçla zaten açık; ek
     bağımlılık yok). Görüntü yalnızca sayfa açıkken tutulur. Kopyala/PNG aynı SVG'yi 1024 piksel
     genişlikte çizer; PNG'ye çevirme arayüz iş parçacığı dışında (pano iş parçacığı / kısa ömürlü iş parçacığı).
   - Ölçüm (release, 15 sn boşta, 3 örnek ort.): kapalı ada açılışta 5,4 MB private / 27,7 MB WS
@@ -255,9 +264,23 @@ sistemin yazı tipine (Segoe UI) düşer. Arayüz 400/500/600 kullanır.
   - **Hava:** `core::weather` (`weather` önbelleği, mevcut biçim; 20 dk TTL, otomatik konum 24 sa).
     Konum: `settings.weatherLoc` > geçerli otomatik konum > ipwho.is, olmazsa get.geojs.io; adı en
     yakın Open-Meteo arama sonucuyla Türkçeleştirilir. Yalnızca kart/sayfa görünürken istenir; ana
-    ızgara açıkken 10 dk'da bir yeniden sorar (`slint::Timer`, panel kapalı ya da ekran kapalı /
-    kilitliyken durur — `ScreenActive`). İkonlar Rust'ta üretilen SVG, yalnızca panel açıkken.
+    ızgara ya da hava sayfası açıkken 10 dk'da bir yeniden sorar (`slint::Timer`, panel kapalı ya da
+    ekran kapalı / kilitliyken durur — `ScreenActive`). İkonlar ve sayfadaki eğri Rust'ta üretilen SVG,
+    yalnızca panel açıkken.
+    - Tahmin 7 günlük saatlerle gelir (`WeatherData.hours`, günde 24, ilk günün gece yarısından; durum
+      dosyasında ~5 KB sayı listesi) ve yerin saat farkını taşır (`offset`). İkisi de eski dosyalarda
+      yoktur: öyle bir önbellek taze sayılmaz.
+    - Tutarlılık kuralları `core::weather`'dadır ve ekrandaki her özet oradan çıkar (`outlook`): gün
+      simgesi servisin günlük kodu değil (o günün en kötü anıdır) saatlerin çoğudur; yağış simgesi
+      varsa yüzde de vardır, %50'den sonra simge yağıştır; "Bugün" yerin kendi tarihidir, sırası değil;
+      bugünün simgesi ve yağışı kalan saatlerindir; ölçüm bir saatten eskiyse "şimdi" o saatin
+      tahminidir ve kaç saatlik olduğu yazar.
   - **Döviz:** `core::rates` (`fxCache`, 6 sa TTL), open.er-api.com; çevirici `adacik_tools::fx`.
+    Altın ve düne göre değişim bu kaynakta yok; ikisi jsDelivr'deki açık `currency-api` günlük
+    dosyalarından gelir (anahtarsız, tarihle istenir). Kurlar hemen, bu ekler ikinci bir `Event::Rates` ile
+    gelir; ekler alınamazsa altın satırı ve oklar görünmez. Değişim aynı kaynağın iki gününden hesaplanır
+    (`fxCache.days`: kod → [son gün, önceki gün]), iki kaynak karıştırılmaz. Altın tabloda `GAU` (gram)
+    adıyla durur ve ons fiyatından gelir; kuyumcu fiyatı değildir. "5 gram altın kaç tl" komut çubuğunda da çalışır.
     Kur tablosu (HashMap) yalnızca sayfa açıkken kurulur. Hesap makinesi Electron'da da kur
     kullanmıyor, bağlanmadı.
   - Ölçüm (release, aynı yöntem): kapalı boşta değişiklik yok (5,3–5,5 MB private, 2 tur A/B).
@@ -313,6 +336,10 @@ sistemin yazı tipine (Segoe UI) düşer. Arayüz 400/500/600 kullanır.
     sonraki hatırlatma anını verir, tek bir `slint::Timer` o ana kurulur; olaylar, kaynaklar, süre,
     saat değişimi (`TimeChanged`) ve ekran açılışında yeniden hesaplanır. Panel açıksa adada kısa
     mesaj, kapalıysa ada bildirimi (`to: "calendar"`).
+  - **Görüntülü görüşme** (Electron'da yok): `calendar::call`, etkinliğin yerinde, açıklamasında ya da
+    `X-GOOGLE-CONFERENCE` gibi alanlarında bilinen bir servisin `https` adresini arar (Meet, Zoom, Teams, Webex,
+    Whereby, Jitsi). Adres `loc` alanının sonunda saklanır, ekranda servis adı yazılır (`place`). Hatırlatmada ve
+    takvim satırında "Katıl" düğmesi çıkar; listede olmayan adres açılmaz, çünkü daveti başkası yazar.
   - **Sapmalar:** (1) hatırlatma yoklama yerine tek atış; (2) eşitleme ekran kapalıyken yapılmıyor;
     (3) eşitleme sırasında gelen istek Electron'daki gibi süren sonuca bağlanmıyor, ardından yeniden
     çalışıyor (yeni eklenen beslemenin sonucu doğru bildirilsin diye); (4) `net::http` artık `http://`
@@ -327,7 +354,10 @@ sistemin yazı tipine (Segoe UI) düşer. Arayüz 400/500/600 kullanır.
     kapandıktan 15 sn sonra 5a 8,2–8,7 → 5b 9,5 MB. İş parçacığı sayısı aynı (kalıcı yeni iş
     parçacığı yok).
 - **Ayarlar sayfası:** `ui::prefs` + Slint `Prefs` global'i / `SettingsPage` (app.js vSettings:
-  aynı bölümler, sıra, metinler; 700 × 646 panel, içerik ölçüsünden sabit). Her değişiklik
+  aynı ayarlar). Yerleşim Nesos'undur (kullanıcı seçimi "A · Yan menü", 2026-12-31): solda bölümler (Görünüm, Cam,
+  Ada, Kapalı ada, Medya, Bildirimler, Genel, Kısayollar; Smooth çalışırken onunla ilgili dört satır Genel'dedir), sağda seçilenin satırları; bir bölüm kaydırmadan sığar, bu
+  yüzden en çok 8 satırdır. Bütün adayı etkileyen dört iş sağ altta ikon düğmesidir (`CornerBtn`); geri
+  alınamayan ikisi (düzeni sıfırla, panoyu temizle) ikinci basışta çalışır. Her değişiklik
   `Ctx::update_settings` ile anında uygulanır ve `Command::SaveSettings` ile kaydedilir (Saver 300 ms
   debounce + dosyayı yeniden okuyup birleştirme). Yeni crate yok; `windows-sys` özelliği
   `Win32_UI_Controls_Dialogs` eklendi (`ChooseColorW`).
@@ -351,10 +381,49 @@ sistemin yazı tipine (Segoe UI) düşer. Arayüz 400/500/600 kullanır.
       arayüzde de çalışır. İngilizce sözcükler Türkçe arayüzde okunmaz.
     - Telefon sayfası adanın dilinde sunulur (`{{Türkçe|English}}`, `phone::page`; betik `lang` özniteliğine
       bakar). Kurulum penceresi Windows'un diline uyar.
-  - **Boyut** (Electron'da yok): `islandSize` = `small` / `normal` / `large` / `larger` (%88 / 100 / 114 / 130,
-    `smooth::SIZES`; varsayılan `normal`), Windows ölçeğinin üstüne çarpan (`ui::smooth::size`). Görünüm
-    Smooth'tan alınıyorsa Smooth'un boyutu geçerlidir ve satır onu gösterir; satırdan seçim yapmak, tema ve
-    vurgu renginde olduğu gibi, Smooth'u izlemeyi bırakır ve öbür değerleri olduğu gibi devralır.
+  - **Görünüm ve Cam** (Electron'da yok; Smooth'un görünüm ayarlarının karşılığı, değerler `core::look`):
+    - `islandSize` = `small` / `normal` / `large` / `larger` (%88 / 100 / 114 / 130), Windows ölçeğinin
+      üstüne çarpan.
+    - `glass` = `live` (arkadaki pencereler) / `wallpaper` / `solid`. Duvar kâğıdının bulanık kopyasını
+      Windows tutar (Mica'nın kullandığı fırça, `TryCreateBlurredWallpaperBackdropBrush`): ada resim yüklemez.
+      Windows 10'da bu fırça yoktur, canlı cama döner. Windows'ta saydamlık kapalıysa panel hep düzdür.
+    - `transparency` = 0–100: renk katmanının bulanıklığı örtme payı %95'ten %62'ye iner. Smooth %30'a kadar
+      iner; orada açık yazı beyaz bir pencerenin üstünde okunmuyor. Açık temada pay daha yüksektir.
+    - `shadows`, `corners` = 0–100 (alışılmışın yüzdesi, 5'er adım), `border` = `off` / `normal` / `clear`
+      (`look::border`); değerler Smooth 0.7.1'inkilerdir. Gölge 0'da hiç çizilmez. Köşe payı yalnız adanın,
+      balonların, panellerin, açılan menülerin ve ipucunun köşesine uygulanır (`Theme.round`); içerideki
+      kartlar yuvarlak kalır. Kenarlık camın ışık çizgisidir: belirgin olanı koyuda beyaz, açıkta siyahtır.
+    - `accent`: Windows'un rengi, duvar kâğıdının rengi, `look::ACCENTS`'teki sekiz renk ya da kullanıcının
+      kendi rengi. Hazır renkler de dosyada `accentMode` = `custom` + `accent` olarak durur (1.3.0 okuyabilir).
+    - `font`: yüklü bir yazı tipinin aile adı, boş = Windows'unki. Liste yalnızca açıkken bellektedir;
+      arayüzü yazamayan (Türkçe harfi ya da ₺ olmayan) yazı tipleri listelenmez (`win::font_families`).
+    - `motionStyle` = `springy` / `calm`, `motionSpeed` = `relaxed` / `normal` / `snappy`.
+    - `marquee` (kapalı adada uzun şarkı adı kayar) ve `albumColour` (ses çubukları ve bas dalgası kapağın
+      renginde; kapalıyken vurgu renginde) Medya bölümündedir.
+    - `distance` = 0–24 px (6): kapsülün ekran kenarından uzaklığı. Çentik kenara yapışık kaldığı için ayar
+      onda kapalıdır. Kapsülün paneli de aynı yerden açılır (`closed::open_top`). İmleci tutan bölge kapsülün
+      en çok 6 px üstünden başlar: daha aşağıdaki kapsülün üstünde kalan pencereler tıklanabilir.
+    - Eski dosyalardaki `glass` = `off` / `low` / `normal` / `high` ve `motion` okunurken yeni anahtarlara
+      çevrilir (`Settings::older_look`), görünüm değişmez.
+  - **Kapalı ada** (kendi bölümü; "Her zaman göster" de buradadır): `clock12`, `clockSeconds`, `clockDate` =
+    `off` / `short` / `full`, `batteryNumber` = `always` / `low` / `never`. Yazılar `closed::clock_text` ve
+    `closed::date_text`'ten gelir; hap, çizilen saatin genişliği (`clock-w`) kadar uzar. Saniye açıkken saat
+    dakikada bir yerine saniyede bir uyanır. Pil yazısı gizliyken halkanın içinde pil, şarjda şimşek durur;
+    yüzde erişilebilir adda kalır.
+    - `hiddenLine`: "Her zaman göster" kapalıyken gizli adanın yerini 28 px'lik bir çizgi gösterir. Bildirim gelince
+      96 px'e uzar ve sararır; panel açılınca eski hâline döner. Rahatsız etmede ve bildirimi Smooth
+      gösterdiğinde de sararır (sessizdir).
+    - `wheelVolume`: kapalı ada üstünde tekerlek sesi %2 değiştirir (`Ctx::wheel`), göstergeyi kendimiz açarız;
+      ses aygıtının kendi bildirimi `VOL_HOLD` boyunca sayılmaz.
+    - `songLine`: çalan şarkı ilerledikçe kapalı adanın kenarı dolar. Yol
+      `closed::outline`'dan gelir (kapsülde üst ortadan saat yönünde, çentikte soldan sağa) ve yaklaşık bir
+      piksellik adımlarla yenilenir. Süresini bildirmeyen oynatıcıda çizilmez.
+    - `restDate`, `restWeather`, `restText` (en çok 24 karakter, `closed::rest_words`): ada yalnız saatini
+      gösterirken (`closed::resting`) yanında duran ortak baloncuk. Hepsi kapalı ya da boşsa baloncuk yoktur.
+      Şarkı, bildirim ya da açık panelde çekilir. Ada ortadayken solunda durur (kullanıcı kararı); ada ekranın
+      kenarındayken sırada zamanlayıcı ve Claude'dan sonra gelir, onları oynatmaz. Hava baloncuktayken kendi zamanlayıcısıyla yenilenir (`Side::wx_timer`, kartınki gibi 10 dakikada
+      bir bakar, 20 dakikadan eskiyse ağa sorar); baloncuk yokken ve ekran kapalıyken durur. Tarihe tıklamak
+      takvimi, havaya tıklamak hava sayfasını, yazıya tıklamak paneli açar.
   - **Başlangıçta aç:** Electron `setLoginItemSettings` eşdeğeri (`win::set_login_item`):
     `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` değeri `com.adacik.app` = `"<exe yolu>"`,
     açarken `Explorer\StartupApproved\Run` içindeki aynı adlı değer silinir; kapatırken ikisi de
@@ -369,18 +438,13 @@ sistemin yazı tipine (Segoe UI) düşer. Arayüz 400/500/600 kullanır.
   - Satırların `title` açıklamaları ipucu balonuyla (aşağıda "İpuçları") gösterilir.
 - **Notlar, pano geçmişi, hızlı başlat, kutu düzenleme (Aşama 6):** yeni crate yok;
   `windows-sys` özelliği `Win32_UI_Shell` eklendi (`ShellExecuteW`).
-  - **Notlar:** `core::notes` (`notes` anahtarı, `[{id,text}]`, mevcut biçim; `id` olduğu gibi
-    korunur). `ui::notes` (C5, Electron'daki liste + düzenleyici yerine): sayfa her açılışta 3
-    sütunlu kart ızgarasıyla başlar (kalın başlık = ilk satır ya da "Adsız", altında
-    `Note::preview` ile en çok 3 soluk satır; son kart "+"). Karta tıklama / Enter / Space tam
-    genişlikte düzenleyiciyi açar; geri oku ve Esc ızgaraya döner (paneli kapatmaz). Geçiş 280 ms
-    ease-out (hareket azaltmada anında). Kartlar düzenleyiciden dönüşte bir kez yeniden çizilir,
-    tuş başına değil. `Ctx::notes_add()` (başlıktaki "+", "+" kartı, hızlı not kısayolu) notu
-    oluşturup kaydeder ve düzenleyicide imleçle açar; panel kapalıyken de çağrılabilir: düzenleyici
-    Notlar sayfasına bir sonraki girişte açılır. Her tuşta `Patch::Set` (Saver 300 ms debounce).
-    "Notu sil" yalnız düzenleyicide; metinli notta 3 sn içinde ikinci basış ister (`.arm`, kırmızı),
-    silince ızgaraya dönülür. Boş not ızgarada kalır (Electron gibi, "Adsız" soluk kart).
-    Kutu (geniş): ilk notun ilk dolu satırı.
+  - **Notlar** (`core::notes`, `ui::notes`; 2027-01-01'den beri liste + sayfa): solda arama ve notlar
+    (başlık, tarih, kısa özet), sağda açık not: başlık, satırlar, altta işaretli satır, sabitle, kopyala,
+    sil. Kayıt `notes` anahtarında `[{id, text, pin?, at?}]`; `text` eski biçimde düz metindir (ilk satır
+    başlık), işaretli satırlar `[ ] ` / `[x] ` ile başlar, `pin` ve `at` (son değişiklik, ms) yalnız varsa
+    yazılır, yani eski sürüm de okuyabilir. Açık not `open`/`close` ile satır satır bölünür; Enter satırı
+    böler, satır başında Geri tuşu önce işareti, sonra satır sonunu siler. Değişen not kendi grubunun
+    (sabitler, ötekiler) başına çıkar. Boş not saklanmaz. Sil iki basış ister. Esc önce nottan çıkar.
   - **Pano geçmişi:** `win::spawn_clip_watch` → `adacik-clip` iş parçacığı, yalnız-mesaj penceresi +
     `AddClipboardFormatListener`; `GetMessageW`'de uyur, `WM_CLIPBOARDUPDATE` gelince okur (yoklama
     yok; Electron helper'ın sıra numarasını + 1,5 sn'de bir metni yokluyordu). Sıra numarasıyla tekrar
@@ -398,10 +462,15 @@ sistemin yazı tipine (Segoe UI) düşer. Arayüz 400/500/600 kullanır.
     Bellek: liste yalnızca metin + görsel adı tutar; küçük resimler bellekte **tutulmaz** — yeni
     görselin küçük resmi yalnızca bir sonraki kayda `Patch::SetCarry{key:"clips", by:"hash",
     carry:"thumb"}` ile biner, Saver dosyadaki eski `thumb`'ları hash'e göre taşır. Sayfa açılınca
-    görünen (≤24) görsellerin küçük resmi pano iş parçacığında dosyadan (`clips::read_thumbs`, yalnız
+    görünen (≤60 öğe) görsellerin küçük resmi pano iş parçacığında dosyadan (`clips::read_thumbs`, yalnız
     `clips` ayrıştırılır) ya da PNG'den çözülür, sayfa kapanınca bırakılır. Panoya geri kopyalama:
     metin UI'da, görsel pano iş parçacığında (PNG + `CF_DIB`). Durum dosyası yoksa (okunamadı /
     %APPDATA% yok) izleyici başlamaz (yazılan görseller tutulmayan bir listeye düşmesin).
+    Sayfa (2027-01-01): üstte tür süzgeci (`clips::Kind`: metin, bağlantı, görsel, renk, kod; bir de
+    sabitler), solda liste, sağda seçilen öğenin önizlemesi. Önizleme başlıktaki düğmeyle kapanır
+    (`clipPreview`); o zaman satıra tıklamak kopyalar, açıkken çift tıklama ya da Enter. Tür metinden
+    o an bulunur, saklanmaz. Büyük görsel (en çok 600 piksel) yalnız seçilince, pano iş parçacığında açılır
+    (`Event::ClipPicture`) ve seçim değişince bırakılır.
   - **Başlat** (`core::start`, `win::start_apps` / `start_icons`, `ui::start`): `shell:AppsFolder`
     içindeki programlar (kısayollar ve paketli uygulamalar; kaldırıcı, kılavuz ve web bağlantıları elenir),
     üstte sayfadan en çok açılan 6 uygulama (`startUsed`: `{ "<id>": { n, at } }`). Liste sayfa açılınca
@@ -441,10 +510,12 @@ sistemin yazı tipine (Segoe UI) düşer. Arayüz 400/500/600 kullanır.
       "İzin ver" kayıtlı Client ID ile girişi yeniden açar.
   - **Komut çubuğu** (`tools::command`, `ui::command`; Electron'da yok, kullanıcı seçimi "B"): Ctrl+Alt+K ile
     açılan tek satır (`cmd` görünümü, ayarı `commandKey`). Yazılan satır belli kalıplarla okunur, yapay zekâ
-    yoktur ve satır bilgisayardan çıkmaz; ağa yalnız kur tablosu için, eldeki tablo eskiyse gidilir.
+    yoktur; ağa yalnız kur tablosu için, eldeki tablo eskiyse gidilir.
     `command::read` sıralı `Hit` listesi verir: uygulama, hesap ya da kur (kopyalanır), zamanlayıcı,
     müzik komutu, hatırlatma, takvim, not. Ad tutmazsa bir harfi yanlış uygulama adı da bulunur. Her satır Enter'ın ne yapacağını yazar; hesap ve "… aç" dışında son satır metni
-    not olarak saklamayı önerir. Tarihi `core::when` okur; konuşma dilindeki saatler ("akşam yedide", "9da")
+    not olarak saklamayı önerir. Ondan önce web satırı gelir: adres, `yt`/`gh`/`harita` ile sitede arama, hiçbir şey
+    anlaşılmadıysa Google'da arama. Yazılan bilgisayardan yalnız bu satır seçilince, kullanıcının tarayıcısıyla çıkar.
+    "bugün + 90", "3 hafta sonra", "1 mayısa kaç gün var" tarih hesabıdır (`days`). Tarihi `core::when` okur; konuşma dilindeki saatler ("akşam yedide", "9da")
     önce onun anladığı biçime çevrilir. Uygulama listesi Başlat sayfasınınkiyle aynı kaynaktan her açılışta
     okunur; liste gelmeden basılan Enter gelince işlenir. Odak gidince kapanma şarkı çubuğuyla ortaktır
     (`ui::keys::bar`).
@@ -470,6 +541,10 @@ sistemin yazı tipine (Segoe UI) düşer. Arayüz 400/500/600 kullanır.
     - **Biten iş** (kullanıcı kararı, 2026-12-29): tik kendiliğinden kaybolmaz. O oturuma geçilince, satırdaki
       çarpıyla (ya da Delete) kaldırılınca veya orada yeni iş başlayınca gider; en çok son altı biten tutulur
       (`core::claude::KEPT`), Nesos yeniden açılınca unutulur. Başka iş sürerken tik halkanın yanında durur.
+    - **Arkada süren iş:** Claude, yanıtı bitince arkada bir komut ya da ajan sürse de `Stop` gönderir. Hâlâ süren
+      iş varsa (`background_tasks`) tik değil halka görünür, listede "arka planda" yazar; iş bitince Claude kendisi
+      yeni bir tur başlatır. İşi kullanıcı durdurursa ya da iş hiç bitmezse (sunucu) haber gelmez, bu yüzden halka
+      en çok 30 dk döner (`core::claude::BEHIND_MAX`), sonra tik olur.
     - **Oturuma geçme:** listedeki satır ve "Claude'da aç", `claude://code/continue?session=local_…` bağlantısını
       açar (uygulamanın kendi görev çubuğu listesinin kullandığı bağlantı; belgelenmemiştir, değişebilir). Kimlik
       `~/.claude/sessions` dosyasındaki `hostSessionId` alanıdır ve biçimi denetlenmeden bağlantıya girmez.
@@ -505,7 +580,7 @@ sistemin yazı tipine (Segoe UI) düşer. Arayüz 400/500/600 kullanır.
     Zamanı gelince `closed::Mode::Remind` kartı yanıtlanana kadar kalır; kısa ömürlü modların (Osd, Shot,
     Notif, Act) altında, Rahatsız etme açıkken gizli. Yoklama yok: sıradaki için tek atışlık zamanlayıcı;
     açılışta, ekran geri gelince ve saat değişince yeniden bakılır. Yazılan zaman takvimin
-    düz yazı okuyucusundan (`core::when`) geçer. Cevapsız bırakılan kartta dosya rafa eklenir.
+    düz yazı okuyucusundan (`core::when`) geçer. Sayfanın alanına yazılan düz söz de karta geçer (açılacak şeyi olmayan hatırlatma). Cevapsız bırakılan kartta dosya rafa eklenir.
     Bırakma hedefi bizim `IDropTarget`'ımız (UI iş parçacığında, winit'inkinin yerine): winit yalnız dosya
     alıyor; bizimki `CF_HDROP` yanında tarayıcı biçimlerini de okur (`UniformResourceLocatorW`,
     `text/x-moz-url`, adres olan düz metin). Taşıma hiç kabul edilmez. `ADACIK_TEST_DROP=<adres|yol>|<ad>`
@@ -528,7 +603,9 @@ sistemin yazı tipine (Segoe UI) düşer. Arayüz 400/500/600 kullanır.
     sağ/alt kenar ve köşe hücre hücre boyutlandırır (etiket "w × h", sığmazsa kehribar, sığmayan
     kutular soluk). Tutulan model satır satır güncellenir (kutular yeni yerine kayar, `flipTiles`
     gibi). "Bitti" ya da panelin kapanması `layout()` + kayıt. **Sapmalar:** tepsi çipleri
-    sürüklenmez, tıklanır (Electron ikisini de yapıyordu); sayfa noktalarına bırakma yok (düzenleme
+    sürüklenmez, tıklanır (Electron ikisini de yapıyordu); Pano ve Zamanlayıcı 1×1'e de iner
+    (Electron'da en küçükleri 2×1; medyanınki hâlâ öyle) ve etiket kutunun en küçük boyunun altını
+    göstermez; sayfa noktalarına bırakma yok (düzenleme
     kipinde noktalar gizli, pano kaydırılıyor).
   - (Aşama 6'da eksik kalan kopyalama bildirimi ve ekran görüntüsü adası Aşama 7'de geldi.)
   - Ölçüm (release, 15 sn boşta, 3 örnek ort., 2 tur A/B, aynı durum kopyası; önceki ikilide pano
@@ -603,16 +680,24 @@ sistemin yazı tipine (Segoe UI) düşer. Arayüz 400/500/600 kullanır.
 - **Aşama 8 — sistem izleyici, kamera/mikrofon, aktarımlar, kulaklık, parlaklık:**
   - **Sistem izleyici** (`core::sysmon`, `win::sysinfo`, `ui::sysmon`): WMI yok, ek iş parçacığı yok;
     UI iş parçacığında düz Win32 çağrıları: `GetSystemTimes` (CPU), `GlobalMemoryStatusEx`,
-    `GetDiskFreeSpaceExW` (`%SystemDrive%`), `GetIfTable2` (yalnız donanım, filtre olmayan
+    `GetDiskFreeSpaceExW` (yalnız yerleşik sürücüler), `GetIfTable2` (yalnız donanım, filtre olmayan
     arabirimler; `netstat -e` karşılığı), `NtQuerySystemInformation(SystemProcessInformation)` tek
-    anlık görüntü (süreç açılmaz; ad gruplaması `Get-Process | Group-Object` gibi). **Zorunlu
+    anlık görüntü (süreç açılmaz, yalnız listedekilerin yolu simge için sorulur; ad gruplaması `Get-Process | Group-Object` gibi). **Zorunlu
     yoklama** (bu sayaçların değişim bildirimi yok), Electron'la aynı aralıklar: sayfa açıkken 1 sn,
     süreç listesi 3 sn; ızgarada izleyici kutusu görünürken 1,5 sn (yalnız CPU + bellek). Panel
-    kapanınca / sayfa değişince `slint::Timer`'lar durur; süreç listesi ve önceki okuması bırakılır,
-    yalnız son CPU/ağ sayacı (oran için) ve 40 örneklik grafikler kalır. Kutucuk her boyutta gösterge
-    (dış halka CPU #2fc7a8, iç halka bellek vurgu, 1,2 sn geçiş), genişte açıklama. Sayfa 640×360:
-    3 sütun (İşlemci/Ağ, Bellek/Depolama, En çok kullananlar 9 satır), "İşlemci | Bellek" seçimi
-    başlık çubuğunda (hesap makinesi/zamanlayıcı deseni; Electron'da kartın içindeydi).
+    kapanınca / sayfa değişince `slint::Timer`'lar durur; sayfanın listesi, simgeleri ve grafikleri
+    bırakılır. Kutucuk her boyutta gösterge (dış halka CPU vurgu, iç halka bellek `SysMon.teal`;
+    sayfadaki renklerle aynı), genişte açıklama.
+    - **Sayfa (kullanıcının seçtiği "B · Seç ve incele"):** solda dört bölüm (`SysMon.sel`), sağda
+      seçilenin son 40 saniyesi; işlemci ve bellekte altında en çok kullanan 5 uygulama. Ağda
+      uygulama listesi yok: uygulama başına trafik okunmuyor.
+    - **Bellek sayısı süreçlerin özel çalışma kümesidir** (Görev Yöneticisi'nin gösterdiği).
+      Toplam çalışma kümesi ortak sayfaları her süreçte yeniden sayar.
+    - **Eski değer "şimdi" diye gösterilmez:** yük ve hız iki okumanın farkıdır; ekrana her gelişte
+      sayaçlar yeniden başlar, ilk gerçek değer 0,4 sn sonra gelir (o ana kadar "—"), uygulama
+      listesi 1 sn sonra. Grafik yalnız izlenen saniyeleri çizer, sağ kenardan dolar.
+    - Dosya adı anlaşılmayan süreçlerin adları `core::sysmon::known`'da; Windows'un parçaları
+      simge yerine pencere işareti alır. Sürücü boyutları Gezgin'in birimiyle (1024 tabanı).
   - **Kamera/mikrofon** (`win::privacy`, `privacy` ayarı): `adacik-priv` iş parçacığı, ConsentStore
     `webcam` / `microphone` anahtarlarında `RegNotifyChangeKeyValue` (alt ağaç, ad + değer) +
     `WaitForMultipleObjects`; ateşlenince 150 ms bekleyip okur (helper.cs ile aynı), yoklama yok.
@@ -638,7 +723,9 @@ sistemin yazı tipine (Segoe UI) düşer. Arayüz 400/500/600 kullanır.
   - **Bluetooth kulaklık** (`win::headset`, `btInfo` ayarı): `adacik-bt` (MTA) — WinRT
     `DeviceWatcher` (eşli klasik BT ilişkilendirme uç noktaları, `IsConnected`, `Cod.Major`,
     `ContainerId`); bağlı ses aygıtı için kabındaki aygıt düğümlerinde ikinci izleyici pil
-    özelliğini (`{104EA319-…} 2`) `Updated` olayıyla izler. helper.cs pili 10/60 sn'de bir
+    özelliğini (`{104EA319-…} 2`) ve düğümün gerçekten bağlı olduğunu (`{83DA6326-…} 15`) `Updated`
+    olayıyla izler. Kulaklık yalnız ikisi de "bağlı" diyorsa gösterilir: Bluetooth ya da bilgisayar
+    kulaklık bağlıyken kapanınca Windows uç noktayı "bağlı" bırakıyor, yeniden başlatınca da öyle. helper.cs pili 10/60 sn'de bir
     yokluyordu; burada yoklama yok. Bilgi hapında kulaklık + %, ≤%15 kırmızı; bağlandı (pil halkası),
     kesildi, bağlantı başına bir kez "Pil azaldı" bantları. `windows` crate'ine yalnız
     `Devices_Enumeration` özelliği eklendi.
@@ -754,8 +841,12 @@ sistemin yazı tipine (Segoe UI) düşer. Arayüz 400/500/600 kullanır.
     karşılığı; `latest.yml` + kurulum dosyası) — derleme bayrağı olmadan da açar, indirir, doğrular
     ama kurulumu **başlatmaz**, yalnız loglar. `ADACIK_UPDATE_DIR` indirme klasörünü değiştirir
     (orada temizlik yapılmaz).
+  - **Uygulama simgesi:** `installer/nesos.ico` (logo "Palmiye": README'nin gün batımından turuncu
+    güneş ve palmiyeli ada; `python installer/icon.py` çizer, 24 px ve altı için sadeleştirilmiş
+    ayrı çizim); `crates/app/build.rs` onu derlerken exe'nin içine de
+    koyar (kaynak dosyasını kendi yazar: ek crate ve `rc.exe` gerekmez).
   - **Kurulum paketi (2026-12-08, NSIS 3.13):** `installer/nesos.nsi` + `installer/build.ps1`
-    (sürüm çalışma alanından, 1.4.0; `ADACIK_UPDATER=1` ile derler; `dist\Nesos-Setup-<sürüm>.exe` ve
+    (sürüm çalışma alanından; `ADACIK_UPDATER=1` ile derler; `dist\Nesos-Setup-<sürüm>.exe` ve
     electron-updater'ın `latest.yml`'i: base64 SHA-512 + boyut). Kullanıcı başına, yönetici izni yok:
     `%LOCALAPPDATA%\Programs\Nesos\Nesos.exe`, kaldırma kaydı HKCU `Uninstall\com.adacik.app`,
     kaldırıcı `Kaldır.exe`. `/S` (NSIS), `--updated` (masaüstü kısayolu yalnız varsa yenilenir),
@@ -805,7 +896,7 @@ sistemin yazı tipine (Segoe UI) düşer. Arayüz 400/500/600 kullanır.
 
 Karşılaştırma (özel bellek, `PrivateMemorySize64`, ada kapalı, 15 sn boşta): Electron 1.3.0 175 MB (2026-12-01,
 helper hariç), Nesos 1.4.0 ort. 9,2 MB (2026-12-30, 5 ayrı başlatma: 9,02 / 9,29 / 9,12 / 9,53 / 8,89; ekran
-kilitliyken). Aynı anda private working set 6,3–6,6 MB. README'deki "175 → 9 MB" bu iki sayıdır; değişirse
+kilitliyken). Aynı anda private working set 6,3–6,6 MB. Nesos 1.5.0: 9,41 / 9,51 / 9,71 MB (2027-01-01, 3 başlatma; private working set 6,9–7,1 MB). README'deki "175 → 9 MB" bu iki sayıdır; değişirse
 `docs/media/make.py` içindeki `OLD_MB`/`NEW_MB`, README metinleri ve görseller birlikte güncellenir.
 
 **Ölçüm yöntemi:** `Get-Process` → `PrivateMemorySize64` ve `WorkingSet64`, süreç ve tüm alt süreçleri
@@ -911,6 +1002,19 @@ uzantılar kesilmiyor mu), animasyon akıcılığı, kod karmaşıklığı.
   sürerken hiçbir şey yapmaz (klavye görünmeyen pencereye gitmesin).
 - **Ctrl+Alt+S ve Ctrl+Alt+K — çubuklar (sonradan):** şarkı arama yalnız Spotify bağlıyken, komut çubuğu
   `settings.commandKey` (varsayılan açık) ile kayıtlı.
+- **Sekiz kısayol daha (2026-12-31):** V pano, O ekrandan metin, R ekrandan renk, D rahatsız etme,
+  H hatırlatma, C çeviri, Z zamanlayıcı, F dosya rafı. Türkçe klavyede AltGr = Ctrl+Alt olduğundan AltGr ile
+  karakter yazan harfler (Q, E, T, A) alınmaz.
+  - Hepsi ayarlardaki "Kısayollar" bölümünden tek tek kapanır, N ve S dahil. Kapatılanların adı
+    `settings.keysOff` listesindedir; `quickNoteKey` ve `commandKey` eski dosyalar için kendi alanlarında kalır.
+    Başka uygulamanın aldığı tuş (`Ctx::hotkeys_taken`) o bölümde yazar ve sayfa açılınca yeniden istenir.
+  - **Sayfa açanlar** (`Ctx::key_page`, `Island.key-page`): ikinci basış ve Esc paneli kapatır (ana sayfaya
+    dönmez), klavye başka pencereye geçince panel de gider. Dosya rafı kalır, çünkü dosyalar ona başka
+    pencereden sürüklenir. Pano sayfası yazmaya hazır açılır, Enter ilk öğeyi kopyalar; kopyalayınca panel
+    kapanır ve klavye gelinen uygulamaya döner.
+  - **Ctrl+Alt+H** komut çubuğunun aynısıdır, yalnız hatırlatma üretir (`Cmd.remind`,
+    `command::read_reminder`). Zaman yazılmazsa olağan üç zamanı önerir; yalnız zaman yazılmışsa bir şey önermez.
+  - O, R ve D tam ekran uygulamanın altında çalışmaz: ada ne yaptığını gösteremez.
 
 ## Karar kaydı: cam zemin ve Smooth uyumu (2026-12-27)
 
@@ -927,7 +1031,7 @@ Seçilen görünüm "A · Cam ada" (`docs/PLAN_SMOOTH.md`).
   (`WM_PAINT` → `glass::painted`). Kabuk hareket ederken her kare `DwmFlush` ile ekran yenilemesinin başına
   hizalanır; kareler 16,5 ms'de bir gelir, içerikle cam arasındaki fark en çok 1 px'tir. Bedeli: hareket
   bir kare geç başlar.
-- **Beş parça cam** (`PANES`): kabuk, Claude balonu ve paneli, zamanlayıcı balonu ve kartı. Hepsi aynı pencerededir; gölgeler ayrı ve
+- **Altı parça cam** (`PANES`): kabuk, Claude balonu ve paneli, zamanlayıcı balonu ve kartı, boştaki adanın baloncuğu. Hepsi aynı pencerededir; gölgeler ayrı ve
   altta durur, yoksa bir parçanın gölgesi komşusunu karartırdı. Balonların ve panellerin parçaları ilk
   göründüklerinde kurulur, kaybolunca kaldırılır.
 - **Gölge ve kenar çizgisi Smooth'unkidir** (`glass::Shadow`, `glass::Rim`; kullanıcı kararı, 2026-12-27).
@@ -939,7 +1043,7 @@ Seçilen görünüm "A · Cam ada" (`docs/PLAN_SMOOTH.md`).
   Çizginin keskin kalması için kabuğun duran ölçüleri tam piksele yuvarlanır.
 - Cam yokken gölgeyi ve çizgiyi Slint çizer. Pencere bölgesi dar olduğu için gölge orada daha kısadır;
   kapalı ada bölgesini tam doldurduğundan gölgesizdir.
-- Windows'ta "Saydamlık efektleri" kapalıysa, Smooth'ta cam "düz" seçiliyse ya da cam kurulamazsa
+- Windows'ta "Saydamlık efektleri" ya da adanın "Saydamlık" ayarı kapalıysa veya cam kurulamazsa
   eski opak dither'lı zemin kullanılır. `ADACIK_TEST_GLASS=0` camı denemede kapatır.
 - Cam açıkken medya parıltısı 0,6 opaklıkla çizilir. İki yuvanın opaklıkları, toplam örtme her an aynı
   kalacak biçimde hesaplanır; çizici opaklığı her resme ayrı uygular.
@@ -947,20 +1051,21 @@ Seçilen görünüm "A · Cam ada" (`docs/PLAN_SMOOTH.md`).
 - **Hareket:** Smooth'un yayları eğriye uyduruldu (`Ease`, hata %1'in altında), süreler `Theme.d-*`. Sakin tarz
   aşmayı kaldırır, hız `Theme.speed` ile bölünür. Hareket azaltma hepsini 1 ms yapar.
 - **Smooth ayarları** (`core::smooth`, `win::smooth`, `ui::smooth`): `%LOCALAPPDATA%\Smooth\config.toml` yalnız
-  okunur ve yalnız tema, vurgu, cam, renk yoğunluğu, tarz, hız, boyut, kapak rengi, kayan yazı, ses tuşları,
-  bildirim, ekran görüntüsü ve rahatsız etme anahtarlarına bakılır. Klasör değişimi Windows'un bekleme havuzuyla izlenir (kendi iş parçacığımız ve yoklama
+  okunur ve yalnız ses tuşları, bildirim, ekran görüntüsü ve rahatsız etme anahtarlarına bakılır. Klasör değişimi Windows'un bekleme havuzuyla izlenir (kendi iş parçacığımız ve yoklama
   yok); klasör 400 ms sessiz kalınca okunur. `ADACIK_TEST_SMOOTH` denemede başka klasör gösterir.
-- **Ayar anahtarları:** `smoothLook`, `smoothDnd` (varsayılan açık), `smoothOsd`, `smoothNotifs`, `smoothShots` (varsayılan
+- **Görünüm Nesos'undur** (kullanıcı kararı, 2026-12-31): ada artık Smooth'un görünümünü izlemez, oradan gelen
+  görünüm varsayılan oldu. 1.4.0 dosyasında `smoothLook` açıksa ve Smooth kuruluysa `smooth::adopt` o görünümü
+  ilk açılışta bir kez kendi ayarlarımıza yazar (en yakın basamağa); anahtar dosyadan kalkar.
+- **Ayar anahtarları:** `smoothDnd` (varsayılan açık), `smoothOsd`, `smoothNotifs`, `smoothShots` (varsayılan
   kapalı: Smooth çalışırken aynı bilgi adada ikinci kez çıkmaz). Smooth kurulu değilse ayar grubu görünmez.
-  Tema, vurgu ya da boyut Nesos'tan seçilirse `smoothLook` kapanır.
 - Susturma, gösterilecek anda `SmoothShell` penceresi aranarak yapılır. Susturulan bildirim geçmişe yazılır.
   Takvim ve telefon bildirimleri ile parlaklık göstergesi susturulmaz; onları Smooth göstermez.
 - **Smooth'un rahatsız etme modu** yalnız Smooth çalışırken sayılır; her sorulduğunda pencere yeniden aranır.
   Hangi modun izlendiği `closed::dnd_by` ile adlandırılır ("Windows", "Smooth").
 - **Smooth'un yazdığı pano** (panonun sahibi `smooth.exe`) geçmişe girer ama "Kopyalandı" bandı açmaz:
   listesinden seçilen bir öğe yapıştırmadır, kopyalama değil.
-- **Boyut** (`general.size`: %88, 100, 114, 130) Windows'un ölçeğiyle çarpılır (`Ctx::scale`) ve Slint'e ölçek
-  değişimi olarak bildirilir (`Ctx::rescale`); Smooth'ta değişince canlı uygulanır. `SLINT_SCALE_FACTOR`
+- **Boyut** (`islandSize`) Windows'un ölçeğiyle çarpılır (`Ctx::scale`) ve Slint'e ölçek
+  değişimi olarak bildirilir (`Ctx::rescale`). `SLINT_SCALE_FACTOR`
   kullanılmadı: süreç boyunca sabittir ve adadan açılan programlara da geçerdi.
 - winit mantıksal boyutu yalnız Windows'un ölçeğiyle piksele çevirir. Bu yüzden pencerenin boyutunu
   `win::place_window` belirler, başka istekler `WM_WINDOWPOSCHANGING`'de o boyuta çekilir.

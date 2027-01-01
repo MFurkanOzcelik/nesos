@@ -48,7 +48,7 @@ pub fn read(text: &str, today: i64, now: i64, code: impl Fn(&str) -> Option<Stri
 }
 
 /// "#3d7be0" and "rgb(61, 123, 224)", each with the other way to write it.
-fn color(t: &str) -> Option<(u32, String)> {
+pub fn color(t: &str) -> Option<(u32, String)> {
     if let Some(h) = t.strip_prefix('#') {
         let v = u32::from_str_radix(h, 16).ok().filter(|_| h.bytes().all(|b| b.is_ascii_hexdigit()))?;
         let v = match h.len() {

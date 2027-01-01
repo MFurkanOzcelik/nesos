@@ -67,6 +67,8 @@ enum Req {
     CopyPicture { rgba: Vec<u8>, w: u32, h: u32, done: Done },
     /// Thumbnails for the page: stored ones from the state file, the image file otherwise.
     Thumbs(Vec<String>),
+    /// One picture at the size the page shows it large.
+    Picture(String),
     /// A copied screenshot goes to the island: find its file, answered with [`Event::Shot`].
     Shot(String),
 }
@@ -114,6 +116,12 @@ impl ClipControl {
     pub fn thumbs(&self, hashes: Vec<String>) {
         // Err only when the thread is gone; the page then shows no thumbnails.
         let _ = self.post(Req::Thumbs(hashes));
+    }
+
+    /// The picture `hash` for the page's large view, answered with [`Event::ClipPicture`].
+    pub fn picture(&self, hash: &str) {
+        // Err only when the thread is gone; the thumbnail stays then.
+        let _ = self.post(Req::Picture(hash.to_string()));
     }
 }
 
@@ -338,7 +346,7 @@ fn owner_name() -> String {
 }
 
 /// Full path of a running program; `None` when Windows does not tell.
-pub(crate) fn process_path(pid: u32) -> Option<String> {
+pub fn process_path(pid: u32) -> Option<String> {
     // SAFETY: plain queries into our own buffer; the process handle is closed here.
     unsafe {
         let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
@@ -554,6 +562,15 @@ impl Watch {
                 self.winrt();
                 let out = thumbs(self.state.as_deref(), &hashes, |h| self.file(h));
                 self.tx.send(Event::ClipThumbs(out));
+            }
+            Req::Picture(hash) => {
+                /// The view is 300 px wide; this is enough for it on a screen at 200 %.
+                const SIDE: u32 = 600;
+                self.winrt();
+                let Ok(png) = std::fs::read(self.file(&hash)) else { return };
+                if let Some((rgba, w, h)) = crate::img::decode_bytes(&png, crate::img::Scale::Max(SIDE)) {
+                    self.tx.send(Event::ClipPicture(hash, Pixels { w, h, rgba }));
+                }
             }
         }
     }

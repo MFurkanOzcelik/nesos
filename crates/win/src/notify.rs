@@ -69,8 +69,8 @@ pub fn spawn_notif_watch(tx: EventSender, state: Option<PathBuf>) -> std::io::Re
             if unsafe { RoInitialize(RO_INIT_MULTITHREADED) }.is_err() {
                 return;
             }
-            if std::env::var_os("ADACIK_TEST_NOTIF").is_some() {
-                scripted_toasts(tx.clone());
+            if let Some(v) = std::env::var_os("ADACIK_TEST_NOTIF") {
+                scripted_toasts(tx.clone(), v == "code");
             }
             let listener = open_listener();
             let mut w = Worker { tx, state, listener, present: HashSet::new() };
@@ -88,8 +88,9 @@ pub fn spawn_notif_watch(tx: EventSender, state: Option<PathBuf>) -> std::io::Re
 }
 
 /// `ADACIK_TEST_NOTIF=1`: a made-up toast every 12 s (first after 4 s), to try the island's
-/// notification look without touching the user's real notifications. Test aid only.
-fn scripted_toasts(tx: EventSender) {
+/// notification look without touching the user's real notifications; `=code`: a sign-in message.
+/// Test aid only.
+fn scripted_toasts(tx: EventSender, code: bool) {
     let _ = std::thread::Builder::new().name("adacik-test-notif".into()).stack_size(64 * 1024).spawn(move || {
         std::thread::sleep(Duration::from_secs(4));
         for n in 1u32.. {
@@ -97,7 +98,7 @@ fn scripted_toasts(tx: EventSender) {
                 app: "Deneme".into(),
                 aid: String::new(),
                 title: format!("Deneme bildirimi {n}"),
-                body: "Kapanış animasyonunu denemek için".into(),
+                body: if code { format!("Doğrulama kodunuz: {}", 482_912 + n) } else { "Kapanış animasyonunu denemek için".into() },
             };
             tx.send(Event::Toast { toast, logo: None });
             std::thread::sleep(Duration::from_secs(12));

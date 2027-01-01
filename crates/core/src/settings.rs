@@ -11,6 +11,8 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::{fmt, fs, io};
 
+use crate::look;
+
 /// Failure to read or write the state file. Corrupt JSON is an error (never silently replaced)
 /// so the caller decides whether to back it up or start over.
 #[derive(Debug)]
@@ -50,7 +52,8 @@ impl From<serde_json::Error> for Error {
 }
 
 /// The `settings` object. Defaults mirror `app.js` (`S.settings` initial value plus the
-/// `!== false` / `!!` conventions used where a key is absent from that initial value).
+/// `!== false` / `!!` conventions used where a key is absent from that initial value), except for
+/// the look: that is Nesos' own (dark, small).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
@@ -66,9 +69,50 @@ pub struct Settings {
     pub always_show: bool,
     /// "notch" | "capsule".
     pub shape: String,
-    /// "small" | "normal" | "large" | "larger" (`smooth::SIZES`): how large the island is drawn
-    /// while its look does not come from Smooth (new in the Rust version).
+    /// How far a capsule floats below the screen's edge (logical pixels, `closed::DISTANCE_MAX`).
+    pub distance: u8,
+    /// The closed island's clock: 12 hours instead of 24, with seconds, and with the date beside it
+    /// ("off" | "short" | "full", `closed::DATES`).
+    pub clock12: bool,
+    pub clock_seconds: bool,
+    pub clock_date: String,
+    /// The number in its battery ring: "always" | "low" | "never" (`closed::BATTERY_NUMBERS`).
+    pub battery_number: String,
+    /// The closed island's edge fills as the song goes on (`closed::outline`).
+    pub song_line: bool,
+    /// A short line at the screen's edge marks where the hidden island is.
+    pub hidden_line: bool,
+    /// What the bubble beside the resting island shows: the date, the weather, the user's own words.
+    pub rest_date: bool,
+    pub rest_weather: bool,
+    pub rest_text: String,
+    /// Turning the wheel over the closed island changes the volume.
+    pub wheel_volume: bool,
+    /// The clipboard page shows the chosen entry beside the list.
+    pub clip_preview: bool,
+    /// Apps (by the name in the history) whose notifications only go into the history.
+    pub notif_mute: Vec<String>,
+    /// "small" | "normal" | "large" | "larger" (`look::SIZES`): how large the island is drawn (new
+    /// in the Rust version, like the next two).
     pub island_size: String,
+    /// "live" | "wallpaper" | "solid" (`look::GLASS`): what shows through the panel.
+    pub glass: String,
+    /// How much of it, in percent (`look::glass_tint`).
+    pub transparency: u8,
+    /// How dark the shadows and how round the island's own corners are, in percent of the usual.
+    pub shadows: u8,
+    pub corners: u8,
+    /// "off" | "normal" | "clear" (`look::BORDERS`): the thin line around the glass.
+    pub border: String,
+    /// Family name of an installed font; empty = the system's.
+    pub font: String,
+    /// "springy" | "calm" (`look::STYLES`) and "relaxed" | "normal" | "snappy" (`look::SPEEDS`).
+    pub motion_style: String,
+    pub motion_speed: String,
+    /// A song title too long for the closed island slides instead of ending in "…".
+    pub marquee: bool,
+    /// The sound bars and the bass glow take the album cover's colour (off: the accent).
+    pub album_colour: bool,
     /// "system" | "tr" | "en" (`lang::LANGS`): the interface language (new in the Rust version).
     pub language: String,
     /// Tile order; `null` means "use the default order".
@@ -84,17 +128,21 @@ pub struct Settings {
     pub weather: bool,
     pub mini: bool,
     pub lyrics: bool,
-    /// Bass pulse around the closed media pill (new in the Rust version; on by default).
+    /// Bass pulse around the closed media pill (new in the Rust version; off by default).
     pub bass: bool,
     /// Ctrl+Alt+M opens a new note (new in the Rust version; on by default). Electron 1.3.0 has
     /// no such key and keeps whatever it finds, so the file stays readable both ways.
     pub quick_note_key: bool,
     /// Ctrl+Alt+K opens the command bar (new in the Rust version; on by default).
     pub command_key: bool,
-    /// Take theme, accent, glass and motion from the Smooth shell while it is installed, and what
-    /// to show anyway although a running Smooth shows it too (all new in the Rust version).
-    pub smooth_look: bool,
-    /// Go quiet while Smooth's own Do Not Disturb is on.
+    /// The other shortcuts that were switched off (`hotkey::Hotkey`; new in the Rust version).
+    pub keys_off: Vec<String>,
+    /// Read from a file of 1.4.0 or older whose island followed the Smooth shell's look: that look
+    /// is to be taken over once (`smooth::adopt`). Never written.
+    #[serde(skip)]
+    pub followed_smooth: bool,
+    /// Go quiet while the Smooth shell's own Do Not Disturb is on; the next three: what to show
+    /// although a running Smooth shows it too (all new in the Rust version).
     pub smooth_dnd: bool,
     pub smooth_osd: bool,
     pub smooth_notifs: bool,
@@ -135,14 +183,37 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             hover_open: true,
-            theme: "auto".into(),
+            theme: "dark".into(),
             accent_mode: "windows".into(),
             accent: "#f08a24".into(),
             position: "center".into(),
             on_top: true,
             always_show: true,
             shape: "notch".into(),
-            island_size: "normal".into(),
+            distance: 6,
+            clock12: false,
+            clock_seconds: false,
+            clock_date: "off".into(),
+            battery_number: "always".into(),
+            song_line: true,
+            hidden_line: true,
+            rest_date: false,
+            rest_weather: false,
+            rest_text: String::new(),
+            wheel_volume: true,
+            clip_preview: true,
+            notif_mute: Vec::new(),
+            island_size: "small".into(),
+            glass: "live".into(),
+            transparency: look::TRANSPARENCY,
+            shadows: 100,
+            corners: 100,
+            border: "normal".into(),
+            font: String::new(),
+            motion_style: "springy".into(),
+            motion_speed: "normal".into(),
+            marquee: true,
+            album_colour: true,
             language: "system".into(),
             order: None,
             awake: false,
@@ -155,10 +226,11 @@ impl Default for Settings {
             weather: true,
             mini: true,
             lyrics: false,
-            bass: true,
+            bass: false,
             quick_note_key: true,
             command_key: true,
-            smooth_look: true,
+            keys_off: Vec::new(),
+            followed_smooth: false,
             smooth_dnd: true,
             smooth_osd: false,
             smooth_notifs: false,
@@ -209,7 +281,31 @@ impl Settings {
         take(&mut m, "onTop", &mut s.on_top);
         take(&mut m, "alwaysShow", &mut s.always_show);
         take(&mut m, "shape", &mut s.shape);
+        take(&mut m, "distance", &mut s.distance);
+        take(&mut m, "clock12", &mut s.clock12);
+        take(&mut m, "clockSeconds", &mut s.clock_seconds);
+        take(&mut m, "clockDate", &mut s.clock_date);
+        take(&mut m, "batteryNumber", &mut s.battery_number);
+        take(&mut m, "songLine", &mut s.song_line);
+        take(&mut m, "hiddenLine", &mut s.hidden_line);
+        take(&mut m, "restDate", &mut s.rest_date);
+        take(&mut m, "restWeather", &mut s.rest_weather);
+        take(&mut m, "restText", &mut s.rest_text);
+        take(&mut m, "wheelVolume", &mut s.wheel_volume);
+        take(&mut m, "clipPreview", &mut s.clip_preview);
+        take(&mut m, "notifMute", &mut s.notif_mute);
         take(&mut m, "islandSize", &mut s.island_size);
+        take(&mut m, "glass", &mut s.glass);
+        take(&mut m, "transparency", &mut s.transparency);
+        take(&mut m, "shadows", &mut s.shadows);
+        take(&mut m, "corners", &mut s.corners);
+        take(&mut m, "border", &mut s.border);
+        take(&mut m, "font", &mut s.font);
+        take(&mut m, "motionStyle", &mut s.motion_style);
+        take(&mut m, "motionSpeed", &mut s.motion_speed);
+        take(&mut m, "marquee", &mut s.marquee);
+        take(&mut m, "albumColour", &mut s.album_colour);
+        s.older_look(m.remove("motion"));
         take(&mut m, "language", &mut s.language);
         take(&mut m, "order", &mut s.order);
         take(&mut m, "awake", &mut s.awake);
@@ -225,7 +321,8 @@ impl Settings {
         take(&mut m, "bass", &mut s.bass);
         take(&mut m, "quickNoteKey", &mut s.quick_note_key);
         take(&mut m, "commandKey", &mut s.command_key);
-        take(&mut m, "smoothLook", &mut s.smooth_look);
+        take(&mut m, "keysOff", &mut s.keys_off);
+        take(&mut m, "smoothLook", &mut s.followed_smooth);
         take(&mut m, "smoothDnd", &mut s.smooth_dnd);
         take(&mut m, "smoothOsd", &mut s.smooth_osd);
         take(&mut m, "smoothNotifs", &mut s.smooth_notifs);
@@ -249,6 +346,30 @@ impl Settings {
         take(&mut m, "weatherLoc", &mut s.weather_loc);
         s.extra = m;
         s
+    }
+
+    /// The first files with these keys had one setting for glass and transparency ("off" | "low" |
+    /// "normal" | "high") and one for the two of motion ("calm" | "normal" | "fast").
+    fn older_look(&mut self, motion: Option<Value>) {
+        let tint = match self.glass.as_str() {
+            "low" => Some(0.82),
+            "normal" => Some(0.70),
+            "high" => Some(0.62),
+            _ => None,
+        };
+        if let Some(t) = tint {
+            self.glass = "live".into();
+            self.transparency = look::transparency(t);
+        } else if self.glass == "off" {
+            self.glass = "solid".into();
+        }
+        let (style, speed) = match motion.as_ref().and_then(Value::as_str) {
+            Some("calm") => ("calm", "relaxed"),
+            Some("fast") => ("springy", "snappy"),
+            _ => return,
+        };
+        self.motion_style = style.into();
+        self.motion_speed = speed.into();
     }
 }
 
@@ -370,7 +491,7 @@ mod tests {
     fn defaults_match_reference() {
         let s = Settings::default();
         assert!(s.hover_open && s.on_top && s.always_show && s.privacy && s.auto_update);
-        assert_eq!(s.theme, "auto");
+        assert_eq!((s.theme.as_str(), s.island_size.as_str()), ("dark", "small"));
         assert_eq!(s.accent_mode, "windows");
         assert_eq!(s.accent, "#f08a24");
         assert_eq!(s.position, "center");
@@ -432,11 +553,11 @@ mod tests {
     fn smooth_keys_read_write_and_default() {
         let st: State = serde_json::from_value(json!({ "settings": { "theme": "dark" } })).unwrap();
         let s = &st.settings;
-        assert!(s.smooth_look && s.smooth_dnd && !s.smooth_osd && !s.smooth_notifs && !s.smooth_shots);
-        let keys = json!({ "smoothLook": false, "smoothDnd": false, "smoothOsd": true, "smoothNotifs": true, "smoothShots": true });
+        assert!(s.smooth_dnd && !s.smooth_osd && !s.smooth_notifs && !s.smooth_shots);
+        let keys = json!({ "smoothDnd": false, "smoothOsd": true, "smoothNotifs": true, "smoothShots": true });
         let st: State = serde_json::from_value(json!({ "settings": keys })).unwrap();
         let s = &st.settings;
-        assert!(!s.smooth_look && !s.smooth_dnd && s.smooth_osd && s.smooth_notifs && s.smooth_shots);
+        assert!(!s.smooth_dnd && s.smooth_osd && s.smooth_notifs && s.smooth_shots);
         let out = serde_json::to_value(&st).unwrap();
         for (k, v) in keys.as_object().unwrap() {
             assert_eq!(&out["settings"][k], v, "{k}");
@@ -444,12 +565,60 @@ mod tests {
     }
 
     #[test]
-    fn island_size_reads_writes_and_defaults_to_normal() {
-        let st: State = serde_json::from_value(json!({ "settings": { "theme": "dark" } })).unwrap();
-        assert_eq!(st.settings.island_size, "normal");
-        let st: State = serde_json::from_value(json!({ "settings": { "islandSize": "small" } })).unwrap();
-        assert_eq!(st.settings.island_size, "small");
-        assert_eq!(serde_json::to_value(&st).unwrap()["settings"]["islandSize"], "small");
+    fn look_reads_writes_and_has_defaults() {
+        let keys = json!({
+            "islandSize": "large", "glass": "wallpaper", "transparency": 40, "font": "Bahnschrift",
+            "motionStyle": "calm", "motionSpeed": "snappy", "marquee": false, "albumColour": false,
+            "shadows": 0, "corners": 55, "border": "clear", "distance": 14, "clock12": true,
+            "clockSeconds": true, "clockDate": "full", "batteryNumber": "low",
+            "songLine": false, "hiddenLine": false,
+            "restDate": true, "restWeather": true, "restText": "Odaklan"
+        });
+        let st: State = serde_json::from_value(json!({ "settings": keys })).unwrap();
+        let s = &st.settings;
+        assert_eq!((s.island_size.as_str(), s.glass.as_str(), s.transparency), ("large", "wallpaper", 40));
+        assert_eq!((s.motion_style.as_str(), s.motion_speed.as_str()), ("calm", "snappy"));
+        assert!(s.font == "Bahnschrift" && !s.marquee && !s.album_colour);
+        assert_eq!((s.shadows, s.corners, s.border.as_str()), (0, 55, "clear"));
+        assert!(!s.song_line && !s.hidden_line);
+        assert!(s.rest_date && s.rest_weather && s.rest_text == "Odaklan");
+        assert!(s.distance == 14 && s.clock12 && s.clock_seconds);
+        assert_eq!((s.clock_date.as_str(), s.battery_number.as_str()), ("full", "low"));
+        let out = serde_json::to_value(&st).unwrap();
+        for (k, v) in keys.as_object().unwrap() {
+            assert_eq!(&out["settings"][k], v, "{k}");
+        }
+        let s = Settings::default();
+        assert_eq!((s.glass.as_str(), s.transparency), ("live", look::TRANSPARENCY));
+        assert_eq!((s.shadows, s.corners, s.border.as_str()), (100, 100, "normal"));
+        assert!(s.font.is_empty() && s.marquee && s.album_colour);
+    }
+
+    #[test]
+    fn the_older_look_keeps_its_looks() {
+        let of = |v| serde_json::from_value::<State>(json!({ "settings": v })).unwrap().settings;
+        for (glass, now, t) in [("off", "solid", 75), ("low", "live", 39), ("normal", "live", 76), ("high", "live", 100)] {
+            let s = of(json!({ "glass": glass }));
+            assert_eq!((s.glass.as_str(), s.transparency), (now, t), "{glass}");
+        }
+        for (motion, style, speed) in
+            [("calm", "calm", "relaxed"), ("normal", "springy", "normal"), ("fast", "springy", "snappy")]
+        {
+            let s = of(json!({ "motion": motion }));
+            assert_eq!((s.motion_style.as_str(), s.motion_speed.as_str()), (style, speed), "{motion}");
+            // gone from the file, or it would win over the new keys at the next start
+            assert!(!s.extra.contains_key("motion"));
+        }
+    }
+
+    #[test]
+    fn following_smooth_is_seen_once_and_never_written() {
+        let of = |v| serde_json::from_value::<State>(json!({ "settings": v })).unwrap();
+        assert!(!of(json!({})).settings.followed_smooth && !of(json!({ "smoothLook": false })).settings.followed_smooth);
+        let st = of(json!({ "smoothLook": true }));
+        assert!(st.settings.followed_smooth);
+        let out = serde_json::to_value(&st).unwrap();
+        assert!(out["settings"].get("smoothLook").is_none() && out["settings"].get("followedSmooth").is_none());
     }
 
     #[test]
@@ -466,12 +635,13 @@ mod tests {
         // A 1.3.0 file has no such key: on.
         let st: State = serde_json::from_value(json!({ "settings": { "theme": "dark" } })).unwrap();
         assert!(st.settings.quick_note_key && st.settings.command_key);
-        let st: State = serde_json::from_value(json!({ "settings": { "quickNoteKey": false, "commandKey": false } })).unwrap();
+        let st: State = serde_json::from_value(json!({ "settings": { "quickNoteKey": false, "commandKey": false, "keysOff": ["timer"] } })).unwrap();
         assert!(!st.settings.quick_note_key && !st.settings.command_key);
         assert!(!st.settings.extra.contains_key("quickNoteKey"));
         let out = serde_json::to_value(&st).unwrap();
         assert_eq!(out["settings"]["quickNoteKey"], json!(false));
         assert_eq!(out["settings"]["commandKey"], json!(false));
+        assert_eq!(out["settings"]["keysOff"], json!(["timer"]));
         // Wrong type: default, and the file stays readable.
         let st: State = serde_json::from_value(json!({ "settings": { "quickNoteKey": "yes" } })).unwrap();
         assert!(st.settings.quick_note_key);

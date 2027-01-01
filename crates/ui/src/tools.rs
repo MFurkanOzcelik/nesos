@@ -20,7 +20,7 @@ use adacik_core::settings::Settings;
 use adacik_tools::calc::{self, CalcHistEntry, HIST_MAX};
 use adacik_tools::color::{self, COLORS_MAX};
 use adacik_tools::qr::{self, QrError, QrOpts};
-use adacik_tools::text::TextTool as Transform;
+use adacik_tools::text::{self, TextTool as Transform};
 use adacik_tools::timer::{self, DONE_HOLD_MS, Finish, Stopwatch, Timer};
 use serde_json::{Map, Value};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
@@ -136,9 +136,15 @@ pub(crate) struct Tools {
     sw_page: bool,
     qr: QrOpts,
     /// `QR.text`: kept for the session, not saved.
-    qr_text: String,
+    /// The chosen kind and what was typed for each (qr::payload). Only in memory: a Wi-Fi
+    /// password goes nowhere but into the code.
+    qr_kind: i32,
+    qr_in: [String; qr::FIELDS],
     shake_at: Option<Instant>,
-    text_out: String,
+    /// The text page's field; `text_mine`: written or changed there, so it stays for the session.
+    text: String,
+    text_mine: bool,
+    text_undo: Vec<String>,
 }
 
 impl Tools {
@@ -152,9 +158,12 @@ impl Tools {
             sw: Stopwatch::default(),
             sw_page: false,
             qr: qr_from(s),
-            qr_text: String::new(),
+            qr_kind: 0,
+            qr_in: Default::default(),
             shake_at: None,
-            text_out: String::new(),
+            text: String::new(),
+            text_mine: false,
+            text_undo: Vec::new(),
         }
     }
 }
@@ -186,6 +195,11 @@ fn calc_key(key: &str, text: &str, cur: i32, anc: i32) -> (String, usize) {
         },
         k => (format!("{}{k}{}", &text[..a], &text[b..]), a + k.len()),
     }
+}
+
+/// Windows' line ends as plain ones.
+fn lines(t: &str) -> String {
+    t.replace("\r\n", "\n")
 }
 
 impl Ctx {
@@ -243,14 +257,7 @@ impl Ctx {
                 g.set_ok(false);
                 self.paint_calc_hist();
             }
-            "text" => {
-                let src = adacik_win::clipboard_text(self.hwnd.get()).unwrap_or_default();
-                let g = ui.global::<TextTool>();
-                g.set_has_src(!src.is_empty());
-                g.set_src(src.into());
-                g.set_ok(false);
-                g.set_out(SharedString::new());
-            }
+            "text" => self.text_enter(ui),
             "pick" => self.paint_colors(),
             "timer" => {
                 self.tm_paint();
@@ -260,9 +267,10 @@ impl Ctx {
                 let g = ui.global::<Qr>();
                 {
                     let tl = self.tl.borrow();
-                    g.set_text(tl.qr_text.as_str().into());
+                    g.set_kind(tl.qr_kind);
                     g.set_label(tl.qr.label.as_str().into());
                 }
+                self.qr_fields(ui);
                 self.paint_qr_opts();
                 self.qr_render();
             }
@@ -281,9 +289,15 @@ impl Ctx {
         q.set_state(0);
         self.qr_timer.stop();
         let t = ui.global::<TextTool>();
-        t.set_src(SharedString::new());
-        t.set_out(SharedString::new());
-        self.tl.borrow_mut().text_out.clear();
+        t.set_text(SharedString::new());
+        {
+            let mut tl = self.tl.borrow_mut();
+            tl.text_undo = Vec::new();
+            // What was only looked at comes from the clipboard again; what was written stays.
+            if !tl.text_mine {
+                tl.text = String::new();
+            }
+        }
     }
 
     // ---------- calculator (vCalc) ----------
@@ -375,22 +389,92 @@ impl Ctx {
 
     // ---------- text tools (vText) ----------
 
-    fn text_run(&self, i: i32) {
-        let Some(ui) = self.ui_handle() else { return };
-        let Some(tool) = Transform::ALL.get(i as usize) else { return };
-        // src(): the latest copied text at the time of the click.
-        let src = adacik_win::clipboard_text(self.hwnd.get()).unwrap_or_default();
-        let out = tool.apply(&src);
+    /// The page opens with what was written on it, or else with the copied text.
+    fn text_enter(&self, ui: &Island) {
+        /// A long log would only make the page slow; the button still takes it.
+        const TAKE: usize = 50_000;
+        if !self.tl.borrow().text_mine {
+            let src = adacik_win::clipboard_text(self.hwnd.get()).filter(|t| t.len() <= TAKE).unwrap_or_default();
+            self.tl.borrow_mut().text = lines(&src);
+        }
+        self.text_show(ui);
+    }
+
+    /// The field takes the text Rust has (a tool, the clipboard or undo changed it).
+    fn text_show(&self, ui: &Island) {
         let g = ui.global::<TextTool>();
-        g.set_has_src(!src.is_empty());
-        g.set_src(src.into());
-        g.set_out(out.as_str().into());
-        g.set_ok(true);
-        self.tl.borrow_mut().text_out = out;
+        g.set_text(self.tl.borrow().text.as_str().into());
+        g.set_load(g.get_load().wrapping_add(1));
+        self.text_count(ui);
+    }
+
+    fn text_count(&self, ui: &Island) {
+        let tl = self.tl.borrow();
+        let g = ui.global::<TextTool>();
+        g.set_count(text::count(&tl.text).into());
+        g.set_has(!tl.text.trim().is_empty());
+        g.set_undo(!tl.text_undo.is_empty());
+    }
+
+    fn text_edited(&self, t: &str) {
+        let Some(ui) = self.ui_handle() else { return };
+        {
+            let mut tl = self.tl.borrow_mut();
+            tl.text = t.to_string();
+            tl.text_mine = !t.trim().is_empty();
+        }
+        self.text_count(&ui);
+    }
+
+    /// Another text takes the place of this one, which "Geri al" brings back.
+    fn text_put(&self, new: String) {
+        /// Steps back; a text can be long.
+        const STEPS: usize = 20;
+        let Some(ui) = self.ui_handle() else { return };
+        {
+            let mut tl = self.tl.borrow_mut();
+            if tl.text == new {
+                return;
+            }
+            let old = std::mem::replace(&mut tl.text, new);
+            tl.text_mine = true;
+            if tl.text_undo.len() == STEPS {
+                tl.text_undo.remove(0);
+            }
+            tl.text_undo.push(old);
+        }
+        self.text_show(&ui);
+    }
+
+    fn text_run(&self, i: i32) {
+        let Some(tool) = usize::try_from(i).ok().and_then(|i| Transform::ALL.get(i)) else { return };
+        let out = tool.apply(&self.tl.borrow().text);
+        self.text_put(out);
+    }
+
+    fn text_paste(&self) {
+        match adacik_win::clipboard_text(self.hwnd.get()).filter(|t| !t.is_empty()) {
+            Some(t) => self.text_put(lines(&t)),
+            None => self.toast(say!("Panoda metin yok", "There is no text on the clipboard")),
+        }
+    }
+
+    fn text_undo(&self) {
+        let Some(ui) = self.ui_handle() else { return };
+        {
+            let mut tl = self.tl.borrow_mut();
+            let Some(old) = tl.text_undo.pop() else { return };
+            tl.text_mine = !old.trim().is_empty();
+            tl.text = old;
+        }
+        self.text_show(&ui);
     }
 
     fn text_copy(&self) {
-        let out = self.tl.borrow().text_out.clone();
+        let out = self.tl.borrow().text.clone();
+        if out.is_empty() {
+            return;
+        }
         self.clipboard_put(&out);
         self.toast(say!("Kopyalandı", "Copied"));
     }
@@ -421,7 +505,7 @@ impl Ctx {
         self.toast(say!("Kopyalandı", "Copied"));
     }
 
-    fn start_pick(&self) {
+    pub(crate) fn start_pick(&self) {
         if self.picking.replace(true) {
             return;
         }
@@ -711,6 +795,41 @@ impl Ctx {
 
     // ---------- QR (vQr) ----------
 
+    fn qr_payload(&self) -> String {
+        let tl = self.tl.borrow();
+        qr::payload(tl.qr_kind, &tl.qr_in)
+    }
+
+    /// The fields take what Rust has.
+    fn qr_fields(&self, ui: &Island) {
+        let g = ui.global::<Qr>();
+        let v: Vec<SharedString> = self.tl.borrow().qr_in.iter().map(|s| s.as_str().into()).collect();
+        g.set_fields(ModelRc::new(VecModel::from(v)));
+        g.set_load(g.get_load().wrapping_add(1));
+    }
+
+    fn qr_choose(&self, kind: i32) {
+        let Some(ui) = self.ui_handle() else { return };
+        self.tl.borrow_mut().qr_kind = kind;
+        self.qr_fields(&ui);
+        ui.global::<Qr>().set_kind(kind);
+        self.qr_render();
+    }
+
+    fn qr_paste(&self) {
+        let Some(ui) = self.ui_handle() else { return };
+        let Some(v) = adacik_win::clipboard_text(self.hwnd.get()).filter(|v| !v.trim().is_empty()) else {
+            return self.toast(say!("Panoda metin yok", "No text on the clipboard"));
+        };
+        {
+            let mut tl = self.tl.borrow_mut();
+            let i = qr::main_field(tl.qr_kind);
+            tl.qr_in[i] = v.trim().to_string();
+        }
+        self.qr_fields(&ui);
+        self.qr_render();
+    }
+
     fn paint_qr_opts(&self) {
         let Some(ui) = self.ui_handle() else { return };
         let g = ui.global::<Qr>();
@@ -743,13 +862,14 @@ impl Ctx {
         let Some(ui) = self.ui_handle() else { return };
         let g = ui.global::<Qr>();
         let (svg, clear) = {
+            let text = self.qr_payload();
             let tl = self.tl.borrow();
-            if tl.qr_text.trim().is_empty() {
+            if text.is_empty() {
                 g.set_state(0);
                 g.set_img(slint::Image::default());
                 return;
             }
-            (qr::qr_svg(&tl.qr, &tl.qr_text, None), tl.qr.bg == "clear")
+            (qr::qr_svg(&tl.qr, &text, None), tl.qr.bg == "clear")
         };
         match svg.map(|s| slint::Image::load_from_svg_data(s.as_bytes())) {
             Ok(Ok(img)) => {
@@ -773,11 +893,11 @@ impl Ctx {
     }
 
     fn qr_svg_text(&self) -> Option<String> {
-        let tl = self.tl.borrow();
-        if tl.qr_text.trim().is_empty() {
+        let text = self.qr_payload();
+        if text.is_empty() {
             return None;
         }
-        qr::qr_svg(&tl.qr, &tl.qr_text, None).ok()
+        qr::qr_svg(&self.tl.borrow().qr, &text, None).ok()
     }
 
     /// `#qcopy`
@@ -862,6 +982,12 @@ pub(crate) fn wire(ctx: &Rc<Ctx>, ui: &Island) {
         g.on_run(move |i| c.text_run(i));
         let c = ctx.clone();
         g.on_copy(move || c.text_copy());
+        let c = ctx.clone();
+        g.on_edited(move |t: SharedString| c.text_edited(&t));
+        let c = ctx.clone();
+        g.on_paste(move || c.text_paste());
+        let c = ctx.clone();
+        g.on_back(move || c.text_undo());
     }
     {
         let g = ui.global::<Colors>();
@@ -992,10 +1118,14 @@ pub(crate) fn wire(ctx: &Rc<Ctx>, ui: &Island) {
     {
         let g = ui.global::<Qr>();
         let c = ctx.clone();
-        g.on_text_edited(move |t: SharedString| {
-            c.tl.borrow_mut().qr_text = t.to_string();
+        g.on_field_edited(move |i, t: SharedString| {
+            if let Some(f) = c.tl.borrow_mut().qr_in.get_mut(i as usize) {
+                *f = t.to_string();
+            }
             c.qr_debounce();
         });
+        let c = ctx.clone();
+        g.on_choose(move |k| c.qr_choose(k));
         let c = ctx.clone();
         g.on_label_edited(move |t: SharedString| {
             let text = cap(&t, QR_LABEL_MAX);
@@ -1012,16 +1142,7 @@ pub(crate) fn wire(ctx: &Rc<Ctx>, ui: &Island) {
             c.qr_render();
         });
         let c = ctx.clone();
-        g.on_paste(move || {
-            match adacik_win::clipboard_text(c.hwnd.get()).filter(|v| !v.is_empty()) {
-                Some(v) => {
-                    c.tl.borrow_mut().qr_text = v.trim().to_string();
-                    c.qr_render();
-                }
-                None => c.toast(say!("Panoda metin yok", "No text on the clipboard")),
-            }
-            c.tl.borrow().qr_text.as_str().into()
-        });
+        g.on_paste(move || c.qr_paste());
         let c = ctx.clone();
         g.on_copy(move || c.qr_copy());
         let c = ctx.clone();

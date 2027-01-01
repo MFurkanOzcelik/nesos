@@ -76,13 +76,24 @@ fn kind(a: &Act) -> i32 {
         Act::Event(_) => 4,
         Act::Note(_) => 5,
         Act::Media(_) => 6,
+        Act::Web(_) => 7,
     }
 }
 
 impl Ctx {
-    /// Ctrl+Alt+K: the bar, or away with it.
-    pub(crate) fn cmd_bar(self: &Rc<Self>) {
-        self.bar(VIEW, say!("Komut", "Command"));
+    /// Ctrl+Alt+K: the bar, or away with it; Ctrl+Alt+H the same for a reminder only (`remind`).
+    /// The other one's shortcut turns the bar into it.
+    pub(crate) fn cmd_bar(self: &Rc<Self>, remind: bool) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        let g = ui.global::<Cmd>();
+        let turns = g.get_remind() != remind;
+        g.set_remind(remind);
+        if turns && self.cmd_shown().is_some() {
+            ui.set_bar_early(SharedString::new());
+            ui.set_bar_seq(ui.get_bar_seq().wrapping_add(1));
+        } else {
+            self.bar(VIEW, if remind { say!("Hatırlat", "Remind me") } else { say!("Komut", "Command") });
+        }
     }
 
     pub(crate) fn cmd_enter(&self) {
@@ -141,7 +152,7 @@ impl Ctx {
                 counting: self.tm_counting(),
                 playing: self.media.borrow().as_ref().map(|m| m.playing),
             };
-            let mut hits = command::read(&st.line, clock(), &known);
+            let mut hits = if ui.global::<Cmd>().get_remind() { command::read_reminder(&st.line, clock()) } else { command::read(&st.line, clock(), &known) };
             let wait = hits.iter_mut().find(|h| h.act == Act::Wait);
             let ask = wait.is_some() && !st.no_rates;
             if let Some(h) = wait.filter(|_| st.no_rates) {
@@ -240,7 +251,7 @@ impl Ctx {
         let act = {
             let mut st = self.cmd.borrow_mut();
             // A quick "spotify" and Enter would otherwise become a note.
-            if i < 0 && st.apps.is_none() && !st.line.trim().is_empty() {
+            if i < 0 && !ui.global::<Cmd>().get_remind() && st.apps.is_none() && !st.line.trim().is_empty() {
                 st.run_later = true;
                 return;
             }
@@ -251,6 +262,10 @@ impl Ctx {
         let (icon, tint, title, sub, target) = match act {
             Act::Wait => return,
             Act::Open(id) => return self.start_app(&id),
+            Act::Web(url) => {
+                adacik_win::launch(&url);
+                return self.cmd_done(&ui);
+            }
             Act::Timer { secs, name } => {
                 self.tm_begin(secs, &name);
                 self.cmd_done(&ui);

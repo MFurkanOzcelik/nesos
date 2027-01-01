@@ -523,7 +523,7 @@ impl Ctx {
 
     /// Closes the panel and hides the island (an empty window region, as the colour picker
     /// does: hiding would hand the foreground away), then starts the capture.
-    fn capture_start(self: &std::rc::Rc<Self>, ocr: bool) {
+    pub(crate) fn capture_start(self: &std::rc::Rc<Self>, ocr: bool) {
         if self.sh.borrow().shooting || self.picking.get() {
             return;
         }

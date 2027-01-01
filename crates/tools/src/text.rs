@@ -1,63 +1,106 @@
-//! Text tools of the "Metin" page. Translation of `vText` (app.js ~2220): the eight transforms in
-//! its `F` array, with the same labels and order. The reference has no slug/base64/URL tools.
+//! Text tools of the "Metin" page (app.js `vText`, ~2220). Electron had eight transforms of the last
+//! copied text; the page is a field to write in now and its tools are these ten, in three groups.
 
 use crate::js::{is_js_space, trim};
 use std::cmp::Ordering;
 use std::collections::HashSet;
 use adacik_core::{lang, sayf};
 
-/// The eight buttons of vText, in the reference order (index = `data-t`).
+/// The page's buttons, in its order: letters, clearing up, lines.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TextTool {
     Upper,
     Lower,
     Title,
-    TrimLines,
-    SortLines,
-    Reverse,
+    Sentence,
+    Spaces,
+    NoBlanks,
     Dedupe,
-    Count,
+    Sort,
+    OneLine,
+    Number,
 }
 
 impl TextTool {
-    pub const ALL: [TextTool; 8] = [
+    pub const ALL: [TextTool; 10] = [
         TextTool::Upper,
         TextTool::Lower,
         TextTool::Title,
-        TextTool::TrimLines,
-        TextTool::SortLines,
-        TextTool::Reverse,
+        TextTool::Sentence,
+        TextTool::Spaces,
+        TextTool::NoBlanks,
         TextTool::Dedupe,
-        TextTool::Count,
+        TextTool::Sort,
+        TextTool::OneLine,
+        TextTool::Number,
     ];
 
-    /// Button label (Turkish UI text from the reference).
-    pub fn label(self) -> &'static str {
-        match self {
-            TextTool::Upper => "BÜYÜK HARF",
-            TextTool::Lower => "küçük harf",
-            TextTool::Title => "Baş Harfler",
-            TextTool::TrimLines => "Satırları kırp",
-            TextTool::SortLines => "Satırları sırala",
-            TextTool::Reverse => "Ters çevir",
-            TextTool::Dedupe => "Tekrarları sil",
-            TextTool::Count => "Say",
-        }
-    }
-
-    /// vText `F[i](src)`.
     pub fn apply(self, s: &str) -> String {
         match self {
             TextTool::Upper => upper_tr(s),
             TextTool::Lower => lower_tr(s),
             TextTool::Title => title_tr(s),
-            TextTool::TrimLines => trim_lines(s),
-            TextTool::SortLines => sort_lines(s),
-            TextTool::Reverse => s.chars().rev().collect(),
+            TextTool::Sentence => sentences(s),
+            TextTool::Spaces => fix_spaces(s),
+            TextTool::NoBlanks => filled(s).collect::<Vec<_>>().join("\n"),
             TextTool::Dedupe => dedupe_lines(s),
-            TextTool::Count => count(s),
+            TextTool::Sort => sort_lines(s),
+            TextTool::OneLine => s.split(is_js_space).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" "),
+            TextTool::Number => number(s),
         }
     }
+}
+
+fn filled(s: &str) -> impl Iterator<Item = &str> {
+    s.split('\n').filter(|l| !trim(l).is_empty())
+}
+
+/// Small letters, and a capital where a sentence or a line begins.
+fn sentences(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let (mut begin, mut ended) = (true, false);
+    for c in lower_tr(s).chars() {
+        if begin && c.is_alphanumeric() {
+            out.push_str(&upper_tr(&c.to_string()));
+            begin = false;
+        } else {
+            out.push(c);
+        }
+        // "3.5" and "site.com" are no ends: a space has to follow.
+        begin |= c == '\n' || ended && is_js_space(c);
+        ended = matches!(c, '.' | '!' | '?' | '…') || ended && matches!(c, '"' | '\'' | '”' | '’' | ')');
+    }
+    out
+}
+
+/// One space between words, none at the ends of a line or before a comma, a dot and the like.
+fn fix_spaces(s: &str) -> String {
+    let line = |l: &str| {
+        let mut out = String::with_capacity(l.len());
+        for w in l.split(is_js_space).filter(|w| !w.is_empty()) {
+            if !out.is_empty() && !matches!(w, "," | "." | ";" | ":" | "!" | "?") {
+                out.push(' ');
+            }
+            out.push_str(w);
+        }
+        out
+    };
+    s.split('\n').map(line).collect::<Vec<_>>().join("\n")
+}
+
+/// "1. " before every line that says something.
+fn number(s: &str) -> String {
+    let mut n = 0;
+    s.split('\n')
+        .map(|l| {
+            if trim(l).is_empty() {
+                return l.to_string();
+            }
+            n += 1;
+            format!("{n}. {l}")
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// `s.toLocaleUpperCase('tr-TR')`: i -> İ, everything else as default Unicode upper-casing
@@ -126,23 +169,18 @@ pub fn title_tr(s: &str) -> String {
     out
 }
 
-/// `s.split('\n').map(l => l.trim()).join('\n')`.
-pub fn trim_lines(s: &str) -> String {
-    s.split('\n').map(trim).collect::<Vec<_>>().join("\n")
-}
-
 /// `[...new Set(s.split('\n'))].join('\n')` (first occurrence wins).
 pub fn dedupe_lines(s: &str) -> String {
     let mut seen = HashSet::new();
     s.split('\n').filter(|l| seen.insert(*l)).collect::<Vec<_>>().join("\n")
 }
 
-/// `${s.length} karakter\n${words} kelime\n${lines} satır`. `s.length` counts UTF-16 units.
+/// "14 kelime · 88 karakter · 4 satır"; characters are UTF-16 units, like JS `length`.
 pub fn count(s: &str) -> String {
     let chars = s.encode_utf16().count();
     let words = s.split(is_js_space).filter(|w| !w.is_empty()).count();
-    let lines = s.split('\n').count();
-    sayf!("{chars} karakter\n{words} kelime\n{lines} satır", "{chars} characters\n{words} words\n{lines} lines")
+    let lines = if s.is_empty() { 0 } else { s.split('\n').count() };
+    sayf!("{words} kelime · {chars} karakter · {lines} satır", "Words: {words} · characters: {chars} · lines: {lines}")
 }
 
 /// `s.split('\n').sort((a, b) => a.localeCompare(b, 'tr')).join('\n')` (stable sort).
@@ -231,12 +269,20 @@ mod tests {
 
     #[test]
     fn line_tools() {
-        assert_eq!(trim_lines("  a  \n\tb\r\n c"), "a\nb\nc");
         assert_eq!(dedupe_lines("a\nb\na\nc\nb"), "a\nb\nc");
-        assert_eq!(TextTool::Reverse.apply("aç😀"), "😀ça");
-        assert_eq!(count("merhaba dünya\nikinci"), "20 karakter\n3 kelime\n2 satır");
-        assert_eq!(count(""), "0 karakter\n0 kelime\n1 satır");
-        assert_eq!(count("😀"), "2 karakter\n1 kelime\n1 satır"); // UTF-16 length
+        assert_eq!(TextTool::NoBlanks.apply("a\n\n  \nb\n"), "a\nb");
+        assert_eq!(TextTool::OneLine.apply(" a\n\nb  c\n"), "a b c");
+        assert_eq!(TextTool::Number.apply("süt\n\nekmek"), "1. süt\n\n2. ekmek");
+        assert_eq!(count("merhaba dünya\nikinci"), "3 kelime · 20 karakter · 2 satır");
+        assert_eq!(count(""), "0 kelime · 0 karakter · 0 satır");
+        assert_eq!(count("😀"), "1 kelime · 2 karakter · 1 satır"); // UTF-16 length
+    }
+
+    #[test]
+    fn sentences_and_spaces() {
+        assert_eq!(TextTool::Sentence.apply("MERHABA DÜNYA. istanbul 3.5 km! \"ıhlamur?\" evet\nson"), "Merhaba dünya. İstanbul 3.5 km! \"Ihlamur?\" Evet\nSon");
+        assert_eq!(TextTool::Spaces.apply("  merhaba dünya ,  bu \t metin .\n\n son "), "merhaba dünya, bu metin.\n\nson");
+        assert_eq!(TextTool::Sentence.apply(""), "");
     }
 
     #[test]
@@ -245,12 +291,5 @@ mod tests {
         assert_eq!(sort_lines("b\nA\na\nB"), "a\nA\nb\nB");
         assert_eq!(sort_lines("10\n9\na\n_x\n b"), " b\n_x\n10\n9\na");
         assert_eq!(sort_lines("elma\nEla\nel"), "el\nEla\nelma");
-    }
-
-    #[test]
-    fn labels_cover_all_tools() {
-        let labels: Vec<_> = TextTool::ALL.iter().map(|t| t.label()).collect();
-        assert_eq!(labels[0], "BÜYÜK HARF");
-        assert_eq!(labels.len(), 8);
     }
 }

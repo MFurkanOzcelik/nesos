@@ -1,4 +1,4 @@
-//! "Start with Windows" (settings.login) and the accent colour dialog of the settings page.
+//! "Start with Windows" (settings.login) and, for the settings page, the colour dialog and the installed fonts.
 
 use std::io;
 
@@ -150,10 +150,61 @@ pub fn choose_color(owner: isize, initial: u32, done: impl FnOnce(Option<u32>) +
         .is_ok()
 }
 
+/// The installed font families that can write the interface (Latin with the Turkish letters), by the
+/// names the renderer knows them by, in order.
+pub fn font_families() -> Vec<String> {
+    use windows::Win32::Graphics::DirectWrite::{
+        DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT_NORMAL,
+        DWriteCreateFactory, IDWriteFactory, IDWriteFontCollection,
+    };
+    let name = |all: &IDWriteFontCollection, i: u32| -> Option<String> {
+        // SAFETY: COM calls on live objects; the buffer has room for the name and its NUL, as
+        // GetString asks.
+        unsafe {
+            let family = all.GetFontFamily(i).ok()?;
+            let font = family
+                .GetFirstMatchingFont(DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL)
+                .ok()?;
+            let writes = |c: char| font.HasCharacter(c as u32).is_ok_and(|b| b.as_bool());
+            if font.IsSymbolFont().as_bool() || !['A', 'ş', 'ğ', 'İ', '₺'].into_iter().all(writes) {
+                return None;
+            }
+            let names = family.GetFamilyNames().ok()?;
+            let mut name = vec![0u16; names.GetStringLength(0).ok()? as usize + 1];
+            names.GetString(0, &mut name).ok()?;
+            name.pop();
+            String::from_utf16(&name).ok()
+        }
+    };
+    // SAFETY: as above; `all` is a live out pointer.
+    let all = unsafe {
+        let mut all = None;
+        DWriteCreateFactory::<IDWriteFactory>(DWRITE_FACTORY_TYPE_SHARED)
+            .and_then(|f| f.GetSystemFontCollection(&mut all, false))
+            .ok()
+            .and(all)
+    };
+    let Some(all) = all else { return Vec::new() };
+    // SAFETY: as above.
+    let mut found: Vec<String> = (0..unsafe { all.GetFontFamilyCount() }).filter_map(|i| name(&all, i)).collect();
+    found.sort_by_key(|n| n.to_lowercase());
+    found
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use windows_sys::Win32::System::Registry::RegDeleteTreeW;
+
+    #[test]
+    fn fonts_that_can_write_the_interface() {
+        let t = std::time::Instant::now();
+        let all = font_families();
+        println!("{} families in {:?}: {all:?}", all.len(), t.elapsed());
+        let has = |n: &str| all.iter().any(|x| x == n);
+        assert!(has("Segoe UI") && has("Arial"));
+        assert!(!has("Wingdings") && !has("Segoe MDL2 Assets"));
+    }
 
     #[test]
     fn repair_writes_only_a_missing_or_dead_entry() {

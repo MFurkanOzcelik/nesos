@@ -56,6 +56,10 @@ pub(crate) fn clock() -> Clock {
     Clock { now, off: crate::cal::off_min(now) }
 }
 
+fn offers(c: Clock) -> ModelRc<SharedString> {
+    ModelRc::new(VecModel::from(remind::presets(c).iter().map(|p| SharedString::from(p.0)).collect::<Vec<_>>()))
+}
+
 fn free_id(list: &[Item]) -> i64 {
     let mut id = now_ms();
     while list.iter().any(|x| x.id == id) {
@@ -161,7 +165,9 @@ impl Ctx {
                 }
             })
             .collect();
-        ui.global::<Rem>().set_rows(ModelRc::new(VecModel::from(rows)));
+        let g = ui.global::<Rem>();
+        g.set_offers(offers(c));
+        g.set_rows(ModelRc::new(VecModel::from(rows)));
     }
 
     pub(crate) fn rem_enter(&self, ui: &Island) {
@@ -182,7 +188,7 @@ impl Ctx {
         g.set_over(false);
         g.set_has_draft(false);
         let d = self.rem.borrow_mut().draft.take();
-        if let Some(d) = d.filter(|d| d.id.is_none() && !remind::is_link(&d.target)) {
+        if let Some(d) = d.filter(|d| d.id.is_none() && !d.target.is_empty() && !remind::is_link(&d.target)) {
             self.shelf_add(&[d.target]);
         }
     }
@@ -193,15 +199,13 @@ impl Ctx {
         let c = clock();
         let g = ui.global::<Rem>();
         g.set_over(false);
-        g.set_name(d.name.as_str().into());
+        g.set_name(if d.name.is_empty() { say!("Yeni hatırlatma", "New reminder") } else { &d.name }.into());
         g.set_place(remind::place(&d.target).into());
         g.set_link(remind::is_link(&d.target));
         g.set_plain(d.target.is_empty());
         g.set_editing(d.id.is_some());
         g.set_when(remind::when_name(d.at, c).into());
-        g.set_offers(ModelRc::new(VecModel::from(
-            remind::presets(c).iter().map(|p| SharedString::from(p.0)).collect::<Vec<_>>(),
-        )));
+        g.set_offers(offers(c));
         g.set_picking(false);
         g.set_note(note.into());
         g.set_has_draft(true);
@@ -217,6 +221,14 @@ impl Ctx {
         let at = remind::presets(clock())[1].1;
         let d = Draft { id: None, target: target.into(), name: remind::name_of(target, title), at, typed: None };
         self.rem_card(&ui, d, "");
+    }
+
+    /// A card for typed words, at one of the offered times. They go into its line, where a link
+    /// or a path is still seen as one (`rem_done`).
+    fn rem_plain(&self, i: usize, text: &str) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        let Some(&(_, at)) = remind::presets(clock()).get(i) else { return };
+        self.rem_card(&ui, Draft { id: None, target: String::new(), name: String::new(), at, typed: None }, text.trim());
     }
 
     fn rem_edit(&self, i: i32) {
@@ -258,10 +270,21 @@ impl Ctx {
     /// "Hatırlat" / "Kaydet".
     fn rem_done(self: &Rc<Self>, note: &str) {
         let Some(ui) = self.ui.upgrade() else { return };
-        let Some(d) = self.rem.borrow_mut().draft.take() else { return };
+        let unsaid = |d: &Draft| d.name.is_empty() && note.trim().is_empty();
+        if self.rem.borrow().draft.as_ref().is_some_and(unsaid) {
+            return self.toast(say!("Neyi hatırlatacağımı yaz", "Write what to remind you of"));
+        }
+        let Some(mut d) = self.rem.borrow_mut().draft.take() else { return };
         // A time typed but not confirmed with Enter counts too.
         let at = d.typed.unwrap_or(d.at);
-        let note = note.trim().to_string();
+        let mut note = note.trim().to_string();
+        let plain = d.name.is_empty();
+        if plain {
+            // A pasted link opens like one dropped on the island.
+            d.target = remind::target_of(&note).unwrap_or_default();
+            d.name = remind::name_of(&d.target, &note);
+            note.clear();
+        }
         {
             let list = &mut self.rem.borrow_mut().list;
             match d.id {
@@ -275,7 +298,7 @@ impl Ctx {
         }
         self.rem_save();
         let when = remind::when_name(at, clock());
-        if d.id.is_some() {
+        if d.id.is_some() || plain {
             self.rem_go(&ui, PAGE, say!("Hatırlatmalar", "Reminders"));
         } else if self.held_open() {
             self.rem_go(&ui, "", "");
@@ -310,6 +333,7 @@ impl Ctx {
                 self.rem_save();
                 self.rem_go(&ui, PAGE, say!("Hatırlatmalar", "Reminders"));
             }
+            None if d.target.is_empty() => self.rem_go(&ui, PAGE, say!("Hatırlatmalar", "Reminders")),
             None if remind::is_link(&d.target) => self.rem_go(&ui, "", ""),
             None => {
                 self.shelf_add(&[d.target]);
@@ -329,15 +353,10 @@ impl Ctx {
             return false;
         }
         match remind::target_of(text) {
-            Some(t) => {
-                self.rem_new(&t, "");
-                true
-            }
-            None => {
-                self.toast(say!("Bir bağlantı ya da dosya yolu yapıştır", "Paste a link or a file path"));
-                false
-            }
+            Some(t) => self.rem_new(&t, ""),
+            None => self.rem_plain(0, text),
         }
+        true
     }
 
     // ---------- due ----------
@@ -517,6 +536,8 @@ pub(crate) fn wire(ctx: &Rc<Ctx>, ui: &Island) {
     g.on_edit(move |i| c.rem_edit(i));
     let c = ctx.clone();
     g.on_paste(move |t: SharedString| c.rem_paste(&t));
+    let c = ctx.clone();
+    g.on_plain_at(move |i, t: SharedString| c.rem_plain(i as usize, &t));
     let c = ctx.clone();
     g.on_act(move |a: SharedString| c.rem_act(&a));
 }

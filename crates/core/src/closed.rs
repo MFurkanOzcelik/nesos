@@ -7,6 +7,7 @@
 //! caller, which simply flips the matching field back.
 
 use crate::settings::Settings;
+use crate::{lang, sayf};
 
 /// Most important first (the order `closedMode()` checks them in).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -51,6 +52,8 @@ pub struct Closed {
     /// A media session is playing (`M.has && M.playing`).
     pub media_playing: bool,
     pub battery_present: bool,
+    /// Width of the clock and the date as drawn; 0 = not measured yet.
+    pub clock_w: f32,
     /// Bluetooth headphones are connected.
     pub headset: bool,
     /// Some app uses the camera or the microphone.
@@ -178,6 +181,54 @@ pub fn banner_w(title: &str, sub: &str) -> f32 {
 pub const IDLE: (f32, f32) = (122.0, 8.0);
 pub const IDLE_NEAR: (f32, f32) = (146.0, 14.0);
 
+/// Room the info pill has for its clock: "14:05" and 12 px of the empty middle. What the clock
+/// takes beyond it, the pill grows.
+const CLOCK_W: f32 = 43.0;
+
+/// `clockDate`: no date beside the clock, "1 Oca", "1 Oca Cum".
+pub const DATES: [&str; 3] = ["off", "short", "full"];
+/// `batteryNumber`: when the battery ring has its number.
+pub const BATTERY_NUMBERS: [&str; 3] = ["always", "low", "never"];
+
+/// "14:05", "14:05:09", "2:05 PM" (Turkish puts the half of the day first: "ÖS 2:05").
+pub fn clock_text(s: &Settings, hour: u8, minute: u8, second: u8) -> String {
+    let secs = if s.clock_seconds { format!(":{second:02}") } else { String::new() };
+    if !s.clock12 {
+        return format!("{hour:02}:{minute:02}{secs}");
+    }
+    let h = if hour % 12 == 0 { 12 } else { hour % 12 };
+    if hour < 12 {
+        sayf!("ÖÖ {h}:{minute:02}{secs}", "{h}:{minute:02}{secs} AM")
+    } else {
+        sayf!("ÖS {h}:{minute:02}{secs}", "{h}:{minute:02}{secs} PM")
+    }
+}
+
+/// The date beside the clock; `month` is 1..=12, `weekday` 0..=6 from Sunday.
+pub fn date_text(kind: &str, day: u8, month: u8, weekday: u8) -> String {
+    let m = lang::month_short(month.into());
+    let w = lang::weekday_short(weekday.into());
+    match kind {
+        "short" => sayf!("{day} {m}", "{m} {day}"),
+        "full" => sayf!("{day} {m} {w}", "{w}, {m} {day}"),
+        _ => String::new(),
+    }
+}
+
+/// The user's own words for the bubble beside the island: one line, and not a long one.
+pub fn rest_words(typed: &str) -> String {
+    let line = typed.split_whitespace().collect::<Vec<_>>().join(" ");
+    line.chars().take(REST_WORDS_MAX).collect::<String>().trim_end().into()
+}
+
+const REST_WORDS_MAX: usize = 24;
+
+/// The island rests: nothing but its clock. Only then the bubble with the date, the weather and the
+/// user's words stands beside it (not beside a hidden island that came for the camera's dot).
+pub fn resting(c: &Closed, s: &Settings) -> bool {
+    s.always_show && mode(c, s) == Mode::Info
+}
+
 /// The due reminder: 44 px of icon and text, 30 px of buttons, 12 px around, 10 px between.
 pub const REMIND: (f32, f32) = (312.0, 108.0);
 
@@ -203,6 +254,7 @@ pub fn size(c: &Closed, s: &Settings, near: bool) -> (f32, f32) {
         Mode::Info => {
             // The battery is one 24 px ring now (was percent + battery + bolt, 146 px).
             let mut w = if c.battery_present { 116.0 } else { 98.0 };
+            w += (c.clock_w - CLOCK_W).max(0.0).ceil();
             if bt_shown(c, s) {
                 // the headset ring and its gap
                 w += 32.0;
@@ -247,13 +299,111 @@ pub fn radius(m: Mode, s: &Settings) -> f32 {
     }
 }
 
+/// Width of the line the song's progress is drawn with.
+pub const OUTLINE: f32 = 2.0;
+
+/// The part of the closed pill's edge a song has filled, as path commands in the pill's own box:
+/// clockwise from the middle of the top for a capsule; for a notch, whose top is the screen's edge,
+/// from its left end down and along to its right one. `r` is the corner as it is drawn, `frac` 0..=1.
+pub fn outline(w: f32, h: f32, r: f32, capsule: bool, frac: f32) -> String {
+    use std::f32::consts::FRAC_PI_2;
+    use std::fmt::Write;
+    let i = OUTLINE / 2.0;
+    // The middle of the line: it lies inside the pill, right along the edge.
+    let r = (r - i).clamp(0.0, if capsule { h / 2.0 - i } else { h - i });
+    let (x0, x1, y0, y1) = (i, w - i, if capsule { i } else { 0.0 }, h - i);
+    // Straight to a point, or a quarter turn around a centre from an angle (0 = right, clockwise;
+    // negative = the other way).
+    enum Go {
+        To(f32, f32),
+        Turn(f32, f32, f32, f32),
+    }
+    use Go::*;
+    let (start, way) = if capsule {
+        let q = FRAC_PI_2;
+        (
+            (w / 2.0, y0),
+            vec![
+                To(x1 - r, y0),
+                Turn(x1 - r, y0 + r, -q, q),
+                To(x1, y1 - r),
+                Turn(x1 - r, y1 - r, 0.0, q),
+                To(x0 + r, y1),
+                Turn(x0 + r, y1 - r, q, q),
+                To(x0, y0 + r),
+                Turn(x0 + r, y0 + r, 2.0 * q, q),
+                To(w / 2.0, y0),
+            ],
+        )
+    } else {
+        let q = -FRAC_PI_2;
+        (
+            (x0, y0),
+            vec![
+                To(x0, y1 - r),
+                Turn(x0 + r, y1 - r, 2.0 * q, q),
+                To(x1 - r, y1),
+                Turn(x1 - r, y1 - r, -q, q),
+                To(x1, y0),
+            ],
+        )
+    };
+    let len = |from: (f32, f32), g: &Go| match g {
+        To(x, y) => (x - from.0).hypot(y - from.1),
+        Turn(.., by) => r * by.abs(),
+    };
+    let end = |g: &Go, t: f32, from: (f32, f32)| match g {
+        To(x, y) => (from.0 + (x - from.0) * t, from.1 + (y - from.1) * t),
+        Turn(cx, cy, a, by) => (cx + r * (a + by * t).cos(), cy + r * (a + by * t).sin()),
+    };
+    let mut at = start;
+    let mut left = 0.0;
+    for g in &way {
+        left += len(at, g);
+        at = end(g, 1.0, at);
+    }
+    left *= frac.clamp(0.0, 1.0);
+    let mut d = String::new();
+    at = start;
+    for g in &way {
+        let l = len(at, g);
+        if left <= 0.01 {
+            break;
+        }
+        // (nothing at all to draw: a corner without a radius)
+        if l > 0.01 {
+            if d.is_empty() {
+                let _ = write!(d, "M{:.2} {:.2}", at.0, at.1);
+            }
+            let (x, y) = end(g, (left / l).min(1.0), at);
+            let _ = match g {
+                To(..) => write!(d, "L{x:.2} {y:.2}"),
+                Turn(.., by) => write!(d, "A{r:.2} {r:.2} 0 0 {} {x:.2} {y:.2}", (*by > 0.0) as u8),
+            };
+        }
+        left -= l;
+        at = end(g, 1.0, at);
+    }
+    d
+}
+
 pub fn is_capsule(s: &Settings) -> bool {
     s.shape == "capsule"
 }
 
-/// Gap above the closed shell: a capsule floats 6 px below the screen edge, a notch hangs from it.
+/// The most `distance` can be.
+pub const DISTANCE_MAX: u8 = 24;
+/// Gap above the open panel of a notch; also how much of the gap above a pill takes the cursor.
+pub const OPEN_TOP: f32 = 6.0;
+
+/// Gap above the closed shell: a capsule floats below the screen edge, a notch hangs from it.
 pub fn top_offset(s: &Settings) -> f32 {
-    if is_capsule(s) { 6.0 } else { 0.0 }
+    if is_capsule(s) { s.distance.min(DISTANCE_MAX).into() } else { 0.0 }
+}
+
+/// Gap above the open panel. A capsule's opens where the capsule is.
+pub fn open_top(s: &Settings) -> f32 {
+    if is_capsule(s) { top_offset(s) } else { OPEN_TOP }
 }
 
 /// "Always show" off and nothing to show: the strip slides up out of sight (`.tucked`) until the
@@ -270,6 +420,62 @@ mod tests {
         let mut s = Settings::default();
         s.always_show = false;
         s
+    }
+
+    #[test]
+    fn the_clock_in_all_its_forms() {
+        let mut s = Settings::default();
+        assert_eq!(clock_text(&s, 9, 5, 7), "09:05");
+        s.clock_seconds = true;
+        assert_eq!(clock_text(&s, 14, 5, 7), "14:05:07");
+        s.clock12 = true;
+        assert_eq!((clock_text(&s, 14, 5, 7), clock_text(&s, 0, 5, 7)), ("ÖS 2:05:07".into(), "ÖÖ 12:05:07".into()));
+        s.clock_seconds = false;
+        assert_eq!((date_text("off", 1, 1, 5), date_text("short", 1, 1, 5)), (String::new(), "1 Oca".into()));
+        assert_eq!(date_text("full", 1, 1, 5), "1 Oca Cum");
+        lang::in_english(|| {
+            assert_eq!((clock_text(&s, 12, 0, 0), clock_text(&s, 11, 59, 0)), ("12:00 PM".into(), "11:59 AM".into()));
+            assert_eq!((date_text("short", 1, 1, 5), date_text("full", 1, 1, 5)), ("Jan 1".into(), "Fri, Jan 1".into()));
+        });
+    }
+
+    #[test]
+    fn the_bubble_beside_the_resting_island() {
+        assert_eq!(rest_words("  Bugün\n odaklan  "), "Bugün odaklan");
+        assert_eq!(rest_words("on iki karakter ve ş harfi olan uzun yazı"), "on iki karakter ve ş har");
+        assert_eq!(rest_words(" \t "), "");
+
+        let mut s = Settings { always_show: true, ..Settings::default() };
+        let c = Closed::default();
+        assert!(resting(&c, &s));
+        assert!(!resting(&Closed { media_playing: true, ..c.clone() }, &s));
+        assert!(!resting(&Closed { osd: true, ..c.clone() }, &s));
+        s.always_show = false;
+        assert!(!resting(&c, &s));
+    }
+
+    #[test]
+    fn the_songs_way_around_the_pill() {
+        assert_eq!(outline(236.0, 32.0, 16.0, true, 0.0), "");
+        // Half of a capsule ends in the middle of the bottom, all of it where it began.
+        assert_eq!(
+            outline(236.0, 32.0, 16.0, true, 0.5),
+            "M118.00 1.00L220.00 1.00A15.00 15.00 0 0 1 235.00 16.00A15.00 15.00 0 0 1 220.00 31.00L118.00 31.00"
+        );
+        assert!(outline(236.0, 32.0, 16.0, true, 1.0).ends_with("L118.00 1.00"));
+        assert_eq!(
+            outline(236.0, 32.0, 19.0, false, 1.0),
+            "M1.00 0.00L1.00 13.00A18.00 18.00 0 0 0 19.00 31.00L217.00 31.00A18.00 18.00 0 0 0 235.00 13.00L235.00 0.00"
+        );
+        // Square corners have no arcs.
+        assert_eq!(outline(100.0, 30.0, 0.0, false, 1.0), "M1.00 0.00L1.00 29.00L99.00 29.00L99.00 0.00");
+    }
+
+    #[test]
+    fn the_pill_grows_with_its_clock() {
+        let s = Settings::default();
+        let at = |clock_w| size(&Closed { clock_w, ..Default::default() }, &s, false).0;
+        assert_eq!((at(0.0), at(30.0), at(70.5)), (98.0, 98.0, 126.0));
     }
 
     #[test]
@@ -442,12 +648,14 @@ mod tests {
         assert_eq!(radius(Mode::Mini, &s), 19.0);
         assert_eq!(radius(Mode::Idle, &s), 10.0);
         assert_eq!(radius(Mode::Shot, &s), 26.0);
-        assert_eq!(top_offset(&s), 0.0);
+        assert_eq!((top_offset(&s), open_top(&s)), (0.0, 6.0));
         s.shape = "capsule".into();
         assert_eq!(radius(Mode::Info, &s), 999.0);
         assert_eq!(radius(Mode::Notif, &s), 24.0);
         assert_eq!(radius(Mode::Shot, &s), 28.0);
-        assert_eq!(top_offset(&s), 6.0);
+        assert_eq!((top_offset(&s), open_top(&s)), (6.0, 6.0));
+        s.distance = 200;
+        assert_eq!((top_offset(&s), open_top(&s)), (24.0, 24.0));
     }
 
     #[test]

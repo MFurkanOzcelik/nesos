@@ -20,7 +20,7 @@ use adacik_core::event::{
 use adacik_core::grid;
 use adacik_core::notif::{self, Notif};
 use adacik_core::settings::Settings;
-use adacik_core::smooth::Accent;
+use adacik_core::look;
 use slint::winit_030::{EventResult, WinitWindowAccessor, winit};
 use slint::{Color, ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
@@ -103,7 +103,18 @@ slint::slint! {
         in property <length> hair: 1px;
         out property <color> panel-line: dark ? #ffffff17 : #00000014;
         // The open panel's edge catches the light a little more than the lines inside it.
-        out property <color> rim: dark ? #ffffff21 : #ffffffb3;
+        out property <color> rim: border == 0 ? transparent
+            : border == 2 ? (dark ? #ffffff73 : #0000004d)
+            : dark ? #ffffff21 : #ffffffb3;
+        // settings.border: 0 none, 1 normal, 2 clearer
+        in property <int> border: 1;
+        // settings.shadows and settings.corners as shares: how dark the shadows are, and how round
+        // the island, its bubbles and what pops up. The cards inside keep their corners.
+        in property <float> shadow: 1;
+        in property <float> round: 1;
+        public pure function shade(c: color) -> color {
+            return c.transparentize(1 - self.shadow);
+        }
         out property <color> tile: dark ? #ffffff11 : #ffffff80;
         out property <color> tile-h: dark ? #ffffff20 : #ffffffbf;
         out property <color> tile-a: dark ? #ffffff2b : #ffffffe6;
@@ -115,6 +126,10 @@ slint::slint! {
         // #c7c9cc, where the fainter one gave 2.9:1; now it has 4.7:1.
         out property <color> sub: dark ? #ffffffa8 : rgba(0, 0, 0, 0.72);
         out property <color> dim: dark ? #ffffff6b : rgba(0, 0, 0, 0.60);
+        // `sub` without the transparency, for icons in places that move: the software renderer draws a
+        // path once for every part of the window it repaints, and a see-through one gets brighter
+        // each time.
+        out property <color> sub-solid: dark ? #b4b5b7 : #424347;
         out property <color> faint: dark ? #ffffff1f : #00000024;
         // Status colours, one per meaning everywhere: green success, amber warning, red error /
         // destructive. The light-theme values are darker so small text on the pale panel keeps
@@ -129,19 +144,21 @@ slint::slint! {
         out property <color> err: dark ? #f87171 : #a02114;
 
         // Corners, one per kind of surface.
-        out property <length> r-panel: 28px;
-        out property <length> r-menu: 18px;
+        out property <length> r-panel: 28px * round;
+        out property <length> r-menu: 18px * round;
         out property <length> r-card: 16px;
         out property <length> r-tile: 15px;
         out property <length> r-field: 14px;
         out property <length> r-row: 12px;
         out property <length> r-ctl: 10px;
-        out property <length> r-tip: 11px;
+        out property <length> r-tip: 11px * round;
 
         // Motion, one duration per kind of movement; the curves are in Ease. `springy` off (the
         // calm style) drops the overshoot; `speed` is 0.72 relaxed, 1 normal, 1.4 snappy.
         in property <bool> springy: true;
         in property <float> speed: 1;
+        // Family of an installed font (settings.font); empty = Windows' own.
+        in property <string> font;
         // Durations collapse with reduce-motion.
         out property <duration> d-open: reduce-motion ? 1ms : 420ms / speed;
         out property <duration> d-close: reduce-motion ? 1ms : 360ms / speed;
@@ -236,6 +253,10 @@ slint::slint! {
         // (0..1); a long line slides along with the singing.
         in property <string> line;
         in property <float> line-prog;
+        // The closed pill's edge as far as the song has got (core::closed::outline; settings.songLine),
+        // empty while it is off or the player tells no length.
+        in property <bool> edge: true;
+        in property <string> outline;
         callback toggle();
         callback prev();
         callback next();
@@ -243,18 +264,19 @@ slint::slint! {
         // (crate::art::tint; the accent for a grey cover or none) and the bass level 0..1, set
         // from the capture on Ticker frames only while the pulse runs.
         in property <bool> bass-on: true;
+        // A title too long for the closed island slides (settings.marquee).
+        in property <bool> marquee: true;
         in property <bool> has-tint: false;
         in property <color> cover-tint;
-        out property <color> tint: self.has-tint ? self.cover-tint : Theme.accent;
-        // The same colour where it has to read on the panel (core::accent::legible), for the
-        // sound bars; off when Smooth's own setting says so (crate::smooth).
+        // settings.albumColour: off, both of them are the accent
         in property <bool> album-colour: true;
+        out property <color> tint: self.has-tint && self.album-colour ? self.cover-tint : Theme.accent;
+        // The same colour where it has to read on the panel (core::accent::legible), for the
+        // sound bars.
         in property <color> cover-on-dark;
         in property <color> cover-on-light;
-        out property <color> bars: !self.album-colour || !self.has-tint ? Theme.accent
+        out property <color> bars: !self.has-tint || !self.album-colour ? Theme.accent
             : Theme.dark ? self.cover-on-dark : self.cover-on-light;
-        // Smooth's "marquee": off = a long title is cut short instead of sliding.
-        in property <bool> marquee: true;
         in property <float> bass;
     }
 
@@ -278,6 +300,9 @@ slint::slint! {
         gone: bool,
         // "Aç" (one of our pages, `to`), "Uygulamayı aç" (the sending app), or empty
         open-label: string,
+        // what its own button says: the code of a sign-in message, "Katıl" for a call, or empty
+        code: string,
+        call: bool,
     }
 
     // App filter chip on the notifications page ("Tümü" has an empty app).
@@ -289,6 +314,8 @@ slint::slint! {
         has-icon: bool,
         letter: string,
         sel: bool,
+        // kept off the island
+        muted: bool,
     }
 
     // Notifications: the one on the closed island and the page (filled from Rust).
@@ -301,6 +328,16 @@ slint::slint! {
         in property <bool> has-icon;
         // width of the closed island for the notification shown last (kept after it ends)
         in property <length> island-w: 280px;
+        // its own button, as in NotifRow, and how wide it is
+        in property <string> code;
+        in property <bool> call;
+        in property <length> code-w;
+        callback take-code();
+        callback copy-code(int);
+        // the only app on the page, and whether it is kept off the island
+        in property <string> one;
+        in property <bool> one-muted;
+        callback mute();
         // The sending app's main colour for the light around the island (accent without one).
         in property <color> glow: #f08a24;
 
@@ -359,6 +396,10 @@ slint::slint! {
         in property <length> preview-w;
         in property <length> preview-h;
         in property <bool> over;
+        // The empty page's dashed frame, made for its size.
+        in property <string> dashes;
+        callback frame(float, float);
+        callback browse();
         callback select(int);
         callback open(int);
         callback reveal(int);
@@ -444,8 +485,12 @@ slint::slint! {
     }
 
     // The system monitor page (vMon) and tile (tMonitor), filled from Rust while shown.
-    export struct MonRow { name: string, cpu: string, mem: string, bar: float }
+    // `windows`: a part of Windows, which has no icon of its own.
+    export struct MonRow { name: string, value: string, other: string, bar: float, windows: bool, letter: string, has-icon: bool, icon: image }
+    export struct MonDrive { name: string, free: string, sub: string, frac: float, full: bool }
     export global SysMon {
+        // Which section: 0 processor, 1 memory, 2 network, 3 storage.
+        in-out property <int> sel;
         // the tile's gauge, 0..100
         in property <float> cpu;
         in property <float> mem;
@@ -453,23 +498,22 @@ slint::slint! {
         in property <string> cpu-sub;
         in property <string> mem-v;
         in property <string> mem-sub;
-        in property <string> net-v;
-        in property <string> net-sub;
-        in property <string> disk-name: "C:";
-        in property <string> disk-sub;
-        in property <float> disk-frac;
-        in property <bool> disk-full;
-        // spark() paths, 300 x 100 viewbox
-        in property <string> cpu-line;
-        in property <string> cpu-area;
-        in property <string> mem-line;
-        in property <string> mem-area;
-        in property <string> down-line;
-        in property <string> down-area;
-        in property <string> up-line;
+        in property <string> down-v;
+        in property <string> up-v;
+        in property <string> net-peak;
+        // the chosen section's, and the small ones of the side list
+        in property <image> chart;
+        in property <image> cpu-mini;
+        in property <image> mem-mini;
+        in property <image> down-mini;
         in property <[MonRow]> rows;
-        in property <bool> by-mem;
-        callback set-by(bool);
+        // the system's first
+        in property <[MonDrive]> drives;
+        callback choose(int);
+        // Each reading's own colour, the same on the home tile and on the page.
+        out property <color> teal: Theme.dark ? #2fc7a8 : #107a64;
+        out property <color> cpu-tint: Theme.load(self.cpu, Theme.accent);
+        out property <color> mem-tint: Theme.load(self.mem, self.teal);
     }
 
     // The window's one tooltip (Electron's `title="…"`, which Chromium shows as a native balloon).
@@ -1003,6 +1047,7 @@ slint::slint! {
         out property <string> qr: "M4 3h3a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM17 3h3a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM4 16h3a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1zM21 16h-3a2 2 0 0 0-2 2v3M21 21v.01M12 7v3a2 2 0 0 1-2 2H7M3 12h.01M12 3h.01M12 16v.01M16 12h1M21 12v.01M12 21v-1";
         out property <string> x: "M6 6l12 12M18 6L6 18";
         out property <string> clip: "M9 2h6a1 1 0 0 1 1 1v2a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1zM16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2";
+        out property <string> video: "M4 7h9a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2zM15 11l6-3v8l-6-3z";
         out property <string> copy: "M10 8h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2zM4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2";
         out property <string> down: "M12 4v12M6 11l6 6 6-6M5 20h14";
         out property <string> folder: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z";
@@ -1036,11 +1081,16 @@ slint::slint! {
     }
 
     export global TextTool {
-        in property <string> src;
-        in property <bool> has-src;
-        in property <string> out;
-        in property <bool> ok;
+        in property <string> text;
+        // The field takes `text` whenever this changes.
+        in property <int> load;
+        in property <string> count;
+        in property <bool> has;
+        in property <bool> undo;
+        callback edited(string);
         callback run(int);
+        callback paste();
+        callback back();
         callback copy();
     }
 
@@ -1053,6 +1103,18 @@ slint::slint! {
 
     export struct LapRow { n: string, d: string, t: string }
     // The countdown and the stopwatch: the tile, the bubble beside the island and the page read from here.
+    // The bubble beside the resting island (crate::side); empty = not shown.
+    export global Rest {
+        in property <bool> on;
+        in property <string> date;
+        in property <image> icon;
+        in property <string> temp;
+        in property <string> cond;
+        in property <string> words;
+        // 1 the date, 2 the weather, 0 the words
+        callback tap(int);
+    }
+
     export global Tmr {
         in property <string> time;
         in property <float> frac: 1;
@@ -1104,16 +1166,21 @@ slint::slint! {
         // height / width of the code (a label adds a strip below)
         in property <float> aspect: 1;
         in property <bool> clear;
-        in property <string> text;
+        // 0 a link, 1 Wi-Fi, 2 a contact, 3 a text, and what was typed for them
+        // (qr::FIELDS of them); a field takes its text again whenever `load` changes
+        in property <int> kind;
+        in property <[string]> fields;
+        in property <int> load;
         in property <string> label;
         in property <string> style;
         in property <string> corners;
         in property <string> color;
         in property <string> bg;
-        callback text-edited(string);
+        callback choose(int);
+        callback field-edited(int, string);
         callback label-edited(string) -> string;
         callback set(string, string);
-        callback paste() -> string;
+        callback paste();
         callback copy();
         callback save-png();
         callback save-svg();
@@ -1122,7 +1189,9 @@ slint::slint! {
 
     // ---------- network pages (Aşama 5a): weather card + page, currency ----------
 
-    export struct WxDay { name: string, icon: image, rain: string, lo: string, hi: string, a: float, b: float }
+    export struct WxDay { name: string, icon: image, rain: string, lo: string, hi: string, said: string }
+    // A label of the chart: `x` and `y` are the curve's point as parts of the drawing.
+    export struct WxHour { i: int, temp: string, time: string, x: float, y: float, midnight: bool }
     export struct WxPlace { name: string, sub: string }
 
     // The weather card and page (paintWxCard / vWeather), filled from Rust.
@@ -1138,8 +1207,37 @@ slint::slint! {
         in property <string> feels;
         in property <string> hum;
         in property <string> wind;
-        in property <string> hint;
+        // set only when "now" is a forecast of hours ago (no connection)
+        in property <string> old;
         in property <[WxDay]> days;
+        // The chart (weather.rs draws curve and bars as one image): the chosen day, how many hours
+        // it has, and the chosen hours, -1 for none.
+        in property <int> day;
+        in property <int> count;
+        in property <image> chart;
+        in property <[WxHour]> hours;
+        in-out property <int> from: -1;
+        in-out property <int> to: -1;
+        in property <string> sum-title;
+        in property <image> sum-icon;
+        in property <string> sum-temp;
+        in property <string> sum-rain;
+        in property <bool> sum-wet;
+        in property <string> sum-wind;
+        in property <string> sum-said;
+        callback pick-day(int);
+        callback ranged();
+        public function choose(a: int, b: int) {
+            root.from = a;
+            root.to = b;
+            root.ranged();
+        }
+        // The search field is open in the header.
+        in-out property <bool> searching;
+        public function stop-search() {
+            root.searching = false;
+            root.query("");
+        }
         // City search results: 0 hidden, 1 the list, 2 "Bulunamadı", 3 "Arama yapılamadı"
         in property <int> res;
         in property <[WxPlace]> places;
@@ -1148,21 +1246,28 @@ slint::slint! {
         callback auto();
     }
 
-    export struct FxPop { label: string, value: string, q: string }
+    // way: 1 up, -1 down, 0 neither
+    export struct FxDay { code: string, name: string, value: string, change: string, way: int, q: string }
 
     // The currency converter (vFx).
     export global Fx {
-        // FX.q: what was typed, kept for the session
+        // FX.q: what was typed, kept for the session; the field takes it whenever `load` changes
         in property <string> q;
+        in property <int> load;
+        // "100 Amerikan doları", the result, "1 USD = ₺51,85"; empty without a result
+        in property <string> asked;
         in property <string> out;
-        in property <bool> err;
-        // FX.last: there is a result to copy
-        in property <bool> has;
+        in property <string> rate;
+        // instead of a result: why there is none
+        in property <string> note;
+        // the header's caption
         in property <string> src;
-        in property <[FxPop]> pop;
+        in property <[FxDay]> days;
         callback edited(string);
+        callback say(string);
         callback enter();
         callback copy();
+        callback turn();
     }
 
     export global Digits {
@@ -1844,6 +1949,62 @@ slint::slint! {
         }
     }
 
+    // Electron .icon: 28px, radius 8, sub colour; tile-h + txt on hover; scale(.86) when pressed.
+    // `on` tints it like `.dndb.on` (a colour and a faint pill of it).
+    component IconButton inherits Rectangle {
+        in property <string> commands;
+        in property <string> tooltip;
+        in property <length> glyph: 16px;
+        in property <bool> on: false;
+        in property <color> on-color: Theme.txt;
+        out property <bool> hovered: touch.has-hover || keys.has-focus;
+        callback clicked();
+
+        width: 28px;
+        height: 28px;
+        accessible-role: button;
+        accessible-label: root.tooltip;
+        property <float> s: touch.pressed ? 0.86 : 1;
+        animate s { duration: touch.pressed ? Theme.d-press : Theme.d-follow; easing: touch.pressed ? Ease.touch : Ease.follow; }
+
+        Rectangle {
+            width: parent.width * root.s;
+            height: parent.height * root.s;
+            border-radius: Theme.r-ctl;
+            background: root.on ? root.on-color.with-alpha(0.16)
+                : touch.has-hover ? Theme.tile-h : transparent;
+            animate background { duration: Theme.d-touch; easing: Ease.touch; }
+        }
+        Path {
+            width: root.glyph;
+            height: root.glyph;
+            viewbox-width: 24;
+            viewbox-height: 24;
+            commands: root.commands;
+            fill: transparent;
+            stroke: root.on ? root.on-color : touch.has-hover ? Theme.txt : Theme.sub;
+            stroke-width: 1.75px * root.glyph / 16px;
+            stroke-line-cap: round;
+            animate stroke { duration: Theme.d-touch; easing: Ease.touch; }
+        }
+        if keys.has-focus: FocusRing { radius: Theme.r-ctl; w: root.width; h: root.height; }
+        keys := FocusScope {
+            focus-on-click: false;
+            key-pressed(e) => {
+                if e.text == Key.Return || e.text == " " {
+                    root.clicked();
+                    return accept;
+                }
+                reject
+            }
+        }
+        Tipper { width: root.width; height: root.height; text: root.tooltip; on: touch.has-hover || keys.has-focus; pressed: touch.pressed; }
+        touch := TouchArea {
+            mouse-cursor: MouseCursor.pointer;
+            clicked => { root.clicked(); }
+        }
+    }
+
     // .round(.big): accent circle with play / pause.
     component RoundBtn inherits Rectangle {
         in property <bool> playing;
@@ -1903,9 +2064,11 @@ slint::slint! {
             : 0px;
     }
 
-    // Electron tTimer: ring + controls (big tile), or time + bar + controls (wide tile).
+    // Electron tTimer: ring + controls (big tile), or time + bar + controls (wide tile). The small
+    // one is the ring alone, the size of the monitor's gauge.
     component TimerTileContent inherits Rectangle {
-        in property <bool> big;
+        in property <int> design;
+        property <bool> big: root.design == 2;
         property <float> f: Tmr.frac;
         animate f { duration: 300ms; easing: linear; }
         if root.big: VerticalLayout {
@@ -1963,9 +2126,24 @@ slint::slint! {
                 TinyBtn { label: Lang.en ? "+5 min" : "+5 dk"; d: Ic.plus; clicked => { Tmr.tile(1); } }
             }
         }
+        if root.design == 0: Rectangle {
+            x: (parent.width - self.width) / 2 + Shake.ring;
+            y: (parent.height - self.height) / 2;
+            width: 46px;
+            height: 46px;
+            Ring { width: parent.width; height: parent.height; frac: root.f; size: 46; radius: 21; stroke: 2.6; }
+            Num {
+                width: parent.width;
+                height: parent.height;
+                text: Tmr.time;
+                // "1:02:03" is wider than the ring's inside
+                font-size: Tmr.time.character-count > 5 ? 9px : 12px;
+                align: 0.5;
+            }
+        }
         // Wide (two 66 px cells): the time, its bar and the three buttons; the timer icon is
         // left out so the time keeps its size.
-        if !root.big: HorizontalLayout {
+        if root.design == 1: HorizontalLayout {
             padding-left: 9px;
             padding-right: 3px;
             spacing: 4px;
@@ -2161,115 +2339,146 @@ slint::slint! {
         out property <string> globe: "M21 12a9 9 0 1 1-18 0a9 9 0 1 1 18 0M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18";
     }
 
-    // ---- notes (app.js vNotes; C5: a grid of note cards, one note in a full-width editor) ----
-    // A card: the note's first line ("Adsız" if blank), a few of the next non-blank lines, and
-    // whether the whole note is blank (the card then reads dim).
-    export struct NoteItem { title: string, body: string, blank: bool }
+    // ---- notes (app.js vNotes): the list with a search on the left, the open note beside it ----
+    // A list entry: the note's first line ("Adsız" if blank), what follows or how far its ticks
+    // are, the day it was last written in.
+    export struct NoteItem { title: string, sub: string, day: string, pinned: bool, blank: bool }
+    // A field of the open note: one line to tick off, or any number of plain ones. `gen` changes
+    // whenever Rust wrote the text, so a field that is used again takes it.
+    export struct NoteBlock { todo: bool, done: bool, text: string, gen: int }
     export global Notes {
         in property <[NoteItem]> items;
-        in property <int> sel;
-        // The selected note's text; the editor takes it whenever `load` changes.
-        in property <string> text;
+        // The open note's place in `items`; -1 when a search hides it.
+        in property <int> sel: -1;
+        // There are notes at all; one is open.
+        in property <bool> any;
+        in property <bool> has;
+        in property <bool> pinned;
+        in-out property <string> query;
+        in property <string> title;
+        // The title takes `title` whenever this changes.
         in property <int> load;
-        // The editor is showing; false = the card grid (the page always opens on the grid).
-        in property <bool> editing;
-        // Set by Rust to put the caret in the editor at byte offset `caret-at`; the page clears
-        // it once done (Rust cannot focus an element itself).
+        in property <[NoteBlock]> blocks;
+        // Set by Rust to put the caret in a field (-1 the title) at a byte offset; the field
+        // clears it once done (Rust cannot focus an element itself).
         in-out property <bool> caret;
+        in property <int> caret-row;
         in property <int> caret-at;
+        // Where the caret was last, for the tick button.
+        in-out property <int> at-row: -1;
+        in-out property <int> at-pos;
+        // A field of the note has the keyboard.
+        in-out property <bool> typing;
         // The tile's line: the first note's first non-blank line.
         in property <string> tile-line;
         // "Notu sil" armed: a second press within 3 s deletes a note that has text.
         in property <bool> arm;
+        callback search(string);
         callback select(int);
-        callback edited(string);
         callback add();
         callback remove();
-        // editor -> grid (back arrow, Esc)
-        callback back();
+        callback pin();
+        callback copy();
+        callback title-typed(string);
+        callback title-enter(int);
+        callback typed(int, string, int);
+        callback enter(int, int);
+        callback back(int);
+        callback step(int, int);
+        callback tick(int);
+        callback toggle();
+        callback tail();
     }
 
-    // One grid card (the same look as the quick launch tiles: tile background, tile-h on hover,
-    // a small press scale). `add` makes it the trailing "+" card.
-    component NoteCard inherits Rectangle {
-        in property <NoteItem> it;
-        in property <bool> add;
-        callback activate();
-        // keyboard focus arrived: the page scrolls the card into view
-        callback focused();
-        border-radius: Theme.r-row;
-        accessible-role: button;
-        accessible-label: root.add ? (Lang.en ? "New note" : "Yeni not") : root.it.title;
-        accessible-description: root.add ? "" : root.it.body;
-        property <float> s: ct.pressed ? 0.965 : 1;
-        animate s { duration: ct.pressed ? Theme.d-press : Theme.d-follow; easing: ct.pressed ? Ease.touch : Ease.follow; }
-        Rectangle {
-            x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2;
-            width: parent.width * root.s;
-            height: parent.height * root.s;
-            border-radius: Theme.r-row;
-            background: ct.has-hover ? Theme.tile-h : Theme.tile;
-            animate background { duration: Theme.d-touch; easing: Ease.touch; }
-            Bloom {
-                width: parent.width;
-                height: parent.height;
-                border-radius: Theme.r-row;
-                pressed: ct.pressed;
-                px: ct.pressed-x;
-                py: ct.pressed-y;
-            }
-        }
-        if !root.add: Text {
-            x: 12px;
-            y: 10px;
-            width: parent.width - 24px;
-            text: root.it.title;
-            color: root.it.blank ? Theme.dim : Theme.txt;
-            font-size: 13.5px;
-            font-weight: 600;
-            overflow: elide;
-        }
-        // Up to three faint lines; a line too long for the card wraps, and what does not fit the
-        // fixed height is elided / clipped.
-        if !root.add: Rectangle {
-            x: 12px;
-            y: 31px;
-            width: parent.width - 24px;
-            height: parent.height - 31px - 10px;
-            clip: true;
-            Text {
-                y: 0;
-                width: parent.width;
-                height: parent.height;
-                text: root.it.body;
-                color: Theme.sub;
-                font-size: 12px;
-                wrap: word-wrap;
-                overflow: elide;
-                vertical-alignment: top;
-            }
-        }
-        if root.add: VerticalLayout {
+    // What a page says while there is nothing on it: what it is for, and the way to begin.
+    component Welcome inherits Rectangle {
+        in property <string> icon;
+        in property <string> title;
+        in property <string> text;
+        VerticalLayout {
             alignment: center;
-            spacing: 6px;
+            spacing: 4px;
             HorizontalLayout {
                 alignment: center;
-                Icon { width: 20px; height: 20px; d: Ic.plus; tint: ct.has-hover ? Theme.txt : Theme.sub; }
+                Rectangle {
+                    width: 48px;
+                    height: 48px;
+                    border-radius: 24px;
+                    background: Theme.accent.with-alpha(0.16);
+                    Icon { width: 20px; height: 20px; d: root.icon; tint: Theme.ink; }
+                }
             }
+            Rectangle { height: 4px; }
+            Text { text: root.title; color: Theme.txt; font-size: 14px; font-weight: 600; horizontal-alignment: center; }
+            HorizontalLayout {
+                alignment: center;
+                Text {
+                    width: Math.min(380px, root.width - 32px);
+                    text: root.text;
+                    color: Theme.sub;
+                    font-size: 12.5px;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+            HorizontalLayout {
+                alignment: center;
+                padding-top: 8px;
+                spacing: 8px;
+                @children
+            }
+        }
+    }
+
+    component NoteRow inherits Rectangle {
+        in property <NoteItem> it;
+        in property <bool> on;
+        out property <bool> hovered: ct.has-hover;
+        callback activate();
+        callback focused();
+        height: 44px;
+        border-radius: Theme.r-row;
+        accessible-role: button;
+        accessible-label: root.it.title;
+        accessible-description: root.it.sub;
+        accessible-action-default => { root.activate(); }
+        Bloom { width: parent.width; height: parent.height; border-radius: Theme.r-row; pressed: ct.pressed; px: ct.pressed-x; py: ct.pressed-y; }
+        HorizontalLayout {
+            x: 10px;
+            y: 4px;
+            width: parent.width - 20px;
+            height: 19px;
+            spacing: 5px;
             Text {
-                text: Lang.en ? "New note" : "Yeni not";
-                color: ct.has-hover ? Theme.txt : Theme.sub;
-                font-size: 12px;
-                horizontal-alignment: center;
+                horizontal-stretch: 1;
+                text: root.it.title;
+                color: root.it.blank ? Theme.dim : Theme.txt;
+                font-size: 13px;
+                font-weight: 600;
+                vertical-alignment: center;
+                overflow: elide;
             }
+            if root.it.pinned: VerticalLayout {
+                alignment: center;
+                Icon { width: 11px; height: 11px; d: Ic6.pin; tint: Theme.ink; }
+            }
+            Text { text: root.it.day; color: Theme.dim; font-size: 11.5px; vertical-alignment: center; }
+        }
+        Text {
+            x: 10px;
+            y: 22px;
+            width: parent.width - 20px;
+            height: 17px;
+            text: root.it.sub;
+            color: Theme.sub;
+            font-size: 12px;
+            vertical-alignment: center;
+            overflow: elide;
         }
         if ck.has-focus: FocusRing { radius: Theme.r-row; w: root.width; h: root.height; }
         ck := FocusScope {
             focus-on-click: false;
-            changed has-focus => {
-                if self.has-focus { root.focused(); }
-            }
+            changed has-focus => { if self.has-focus { root.focused(); } }
             key-pressed(e) => {
                 if e.text == Key.Return || e.text == " " {
                     root.activate();
@@ -2284,131 +2493,351 @@ slint::slint! {
         }
     }
 
-    component NotesPage inherits Rectangle {
-        // Back on the grid: the island's key scope takes the focus from the hidden editor, so
-        // Esc and the arrows keep working and typing no longer goes into the note.
-        callback left-editor();
-        property <int> load: Notes.load;
-        changed load => { ed.text = Notes.text; }
-        property <bool> editing: Notes.editing;
-        changed editing => {
-            if !self.editing { root.left-editor(); }
+    component NoteLine inherits Rectangle {
+        in property <NoteBlock> b;
+        in property <int> i;
+        in property <bool> last;
+        // the caret's line went to this height of the block
+        callback caret-at(length);
+        property <length> cy;
+        property <int> gen: root.b.gen;
+        changed gen => { ti.text = root.b.text; }
+        height: Math.max(root.b.todo ? 25px : 21px, ti.preferred-height + (root.b.todo ? 6px : 2px));
+        if root.b.todo: Rectangle {
+            x: 1px;
+            y: 4px;
+            width: 16px;
+            height: 16px;
+            border-radius: 5px;
+            background: root.b.done ? Theme.accent : tk.has-hover ? Theme.tile-h : transparent;
+            border-width: root.b.done ? 0px : 1.5px;
+            border-color: Theme.dim;
+            accessible-role: checkbox;
+            accessible-checkable: true;
+            accessible-checked: root.b.done;
+            accessible-label: root.b.text;
+            accessible-action-default => { Notes.tick(root.i); }
+            if root.b.done: Icon { width: 11px; height: 11px; d: Ic7.check; weight: 2.6; tint: Theme.on-accent; }
+            if kk.has-focus: FocusRing { radius: 5px; w: 16px; h: 16px; }
+            kk := FocusScope {
+                focus-on-click: false;
+                key-pressed(e) => {
+                    if e.text == Key.Return || e.text == " " {
+                        Notes.tick(root.i);
+                        return accept;
+                    }
+                    reject
+                }
+            }
+            tk := TouchArea {
+                x: -4px;
+                y: -4px;
+                width: 24px;
+                height: 24px;
+                mouse-cursor: MouseCursor.pointer;
+                clicked => { Notes.tick(root.i); }
+            }
         }
-        // grid (0) <-> editor (1): a short ease-out fade with a slight sideways slide; at once
-        // with reduced motion.
-        property <float> k: Notes.editing ? 1 : 0;
-        animate k { duration: Theme.reduce-motion ? 1ms : 280ms; easing: Ease.out; }
-
-        // The caret goes in once the editor is shown: the page (and the editor) may be made in
-        // the same turn Rust asks for it, which a `changed` handler would miss. Runs only while
-        // a request is pending, once.
         Timer {
             interval: 16ms;
-            running: Notes.caret && Notes.editing;
+            running: Notes.caret && Notes.caret-row == root.i;
             triggered => {
                 Notes.caret = false;
-                ed.focus();
-                ed.set-selection-offsets(Notes.caret-at, Notes.caret-at);
+                ti.focus();
+                ti.set-selection-offsets(Notes.caret-at, Notes.caret-at);
             }
         }
-
-        // Cards are 96 px high every 104 px, three to a row; past two rows the grid scrolls (the
-        // third row peeks in at the bottom).
-        function reveal(i: int) {
-            if Math.floor(i / 3) * 104px + gf.content-y < 0 {
-                gf.content-y = -Math.floor(i / 3) * 104px;
-            } else if Math.floor(i / 3) * 104px + 96px + gf.content-y > gf.height {
-                gf.content-y = gf.height - Math.floor(i / 3) * 104px - 96px;
-            }
+        if Notes.blocks.length == 1 && !root.b.todo && ti.text == "" && ti.preedit-text == "": Text {
+            x: 0;
+            y: 1px;
+            text: Lang.en ? "Write something…" : "Bir şeyler yaz…";
+            color: Theme.dim;
+            font-size: 13.5px;
         }
-
-        // .ngrid
-        Rectangle {
-            x: -16px * root.k;
-            width: parent.width;
-            height: parent.height;
-            opacity: 1 - root.k;
-            visible: root.k < 1;
-            gf := Scroller {
-                width: parent.width;
-                height: parent.height;
-                content-height: gg.height;
-                gg := Rectangle {
-                    width: parent.width;
-                    height: Math.ceil((Notes.items.length + 1) / 3) * 104px - 8px;
-                    for n[i] in Notes.items: NoteCard {
-                        x: Math.mod(i, 3) * (self.width + 8px);
-                        y: Math.floor(i / 3) * 104px;
-                        width: (parent.width - 2 * 8px) / 3;
-                        height: 96px;
-                        opacity: gf.soft(self.y, self.height);
-                        it: n;
-                        activate => { Notes.select(i); }
-                        focused => { root.reveal(i); }
-                    }
-                    NoteCard {
-                        x: Math.mod(Notes.items.length, 3) * (self.width + 8px);
-                        y: Math.floor(Notes.items.length / 3) * 104px;
-                        width: (parent.width - 2 * 8px) / 3;
-                        height: 96px;
-                        opacity: gf.soft(self.y, self.height);
-                        add: true;
-                        activate => { Notes.add(); }
-                        focused => { root.reveal(Notes.items.length); }
-                    }
+        ti := TextInput {
+            x: root.b.todo ? 26px : 0px;
+            y: root.b.todo ? 3px : 1px;
+            width: parent.width - self.x;
+            height: self.preferred-height;
+            single-line: false;
+            wrap: word-wrap;
+            color: root.b.done ? Theme.dim : Theme.txt;
+            font-size: 13.5px;
+            accessible-label: root.b.todo ? (Lang.en ? "Item" : "Madde") : (Lang.en ? "Note" : "Not");
+            selection-background-color: Theme.accent.with-alpha(0.4);
+            selection-foreground-color: Theme.txt;
+            init => { self.text = root.b.text; }
+            changed has-focus => {
+                Notes.typing = self.has-focus;
+                Keyb.typing(self.has-focus);
+                if self.has-focus {
+                    Notes.at-row = root.i;
+                    Notes.at-pos = self.cursor-position-byte-offset;
                 }
             }
+            edited => { Notes.typed(root.i, self.text, self.cursor-position-byte-offset); }
+            cursor-position-changed(p) => {
+                root.cy = p.y;
+                if self.has-focus {
+                    Notes.at-row = root.i;
+                    Notes.at-pos = self.cursor-position-byte-offset;
+                    root.caret-at(p.y);
+                }
+            }
+            key-pressed(e) => {
+                if e.text == Key.Return && root.b.todo && !e.modifiers.shift {
+                    Notes.enter(root.i, self.cursor-position-byte-offset);
+                    return accept;
+                }
+                if e.text == Key.Backspace && self.cursor-position-byte-offset == 0 && self.anchor-position-byte-offset == 0 {
+                    Notes.back(root.i);
+                    return accept;
+                }
+                if e.text == Key.UpArrow && !e.modifiers.shift && root.cy < 4px {
+                    Notes.step(root.i, -1);
+                    return accept;
+                }
+                if e.text == Key.DownArrow && !e.modifiers.shift && !root.last && root.cy + 24px > self.preferred-height {
+                    Notes.step(root.i, 1);
+                    return accept;
+                }
+                reject
+            }
         }
+        // A done line is struck through; one that wraps is only dimmed.
+        if root.b.done && ti.preferred-height < 26px: Rectangle {
+            x: 26px;
+            y: 3px + ti.preferred-height / 2;
+            width: Math.min(ti.preferred-width, ti.width);
+            height: 1phx;
+            background: Theme.dim;
+        }
+    }
 
-        // .nedit
-        Rectangle {
-            x: 16px * (1 - root.k);
-            width: parent.width;
-            height: parent.height;
-            opacity: root.k;
-            visible: Notes.editing || root.k > 0;
+    component NotesPage inherits Rectangle {
+        property <length> side: 212px;
+        if !Notes.any: Rectangle {
             border-radius: Theme.r-card;
             background: Theme.tile;
-            border-width: ed.has-focus ? 1.5px : 0px;
-            border-color: Theme.accent.with-alpha(0.6);
-            TouchArea {
-                mouse-cursor: MouseCursor.text;
-                clicked => { ed.focus(); }
+            Welcome {
+                icon: Ic6.note;
+                title: Lang.en ? "Your notes live here" : "Notların burada durur";
+                text: Lang.en ? "Write anything down, or make a list and tick it off. Ctrl+Alt+M opens a new note from anywhere."
+                    : "Aklına geleni yaz ya da işaretlenebilir bir liste yap. Ctrl+Alt+M her yerden yeni not açar.";
+                Btn { primary: true; icon: Ic.plus; icon-size: 14px; text: Lang.en ? "New note" : "Yeni not"; clicked => { Notes.add(); } }
             }
-            fl := Scroller {
-                x: 14px;
-                y: 12px;
-                width: parent.width - 28px;
-                height: parent.height - 24px;
-                content-height: Math.max(self.height, ed.preferred-height);
-                // y: 0, where the caret starts (unset, Slint centres it in the box)
-                if ed.text == "" && ed.preedit-text == "": Text {
-                    y: 0;
-                    width: parent.width;
-                    text: Lang.en ? "Write something…" : "Bir şeyler yaz…";
-                    color: Theme.dim;
-                    font-size: 13.5px;
+        }
+        // the list
+        if Notes.any: Rectangle {
+            x: 0;
+            width: root.side;
+            height: parent.height;
+            border-radius: Theme.r-card;
+            background: Theme.tile;
+            Rectangle {
+                x: 6px;
+                y: 6px;
+                width: parent.width - 12px;
+                height: 32px;
+                border-radius: Theme.r-ctl;
+                background: Theme.well;
+                border-width: q.focused ? 1.5px : Theme.hair;
+                border-color: q.focused ? Theme.accent : Theme.panel-line;
+                TouchArea { mouse-cursor: MouseCursor.text; clicked => { q.focus-in(); } }
+                Icon { x: 10px; width: 14px; height: 14px; d: Ic6.search; tint: Theme.dim; }
+                q := Input {
+                    x: 32px;
+                    width: parent.width - 42px;
+                    height: parent.height;
+                    placeholder: Lang.en ? "Search notes" : "Notlarda ara";
+                    init => { self.text = Notes.query; }
+                    edited(t) => { Notes.search(t); }
+                    accepted => { if Notes.items.length > 0 { Notes.select(0); } }
                 }
-                ed := TextInput {
+            }
+            nl := Scroller {
+                x: 6px;
+                y: 44px;
+                width: parent.width - 12px;
+                height: parent.height - 50px;
+                content-height: Notes.items.length * 46px - 2px;
+                function reveal(i: int) {
+                    if i < 0 { return; }
+                    if i * 46px + self.content-y < 0 {
+                        self.content-y = -i * 46px;
+                    } else if i * 46px + 44px + self.content-y > self.height {
+                        self.content-y = self.height - i * 46px - 44px;
+                    }
+                }
+                property <int> sel: Notes.sel;
+                changed sel => { self.reveal(self.sel); }
+                Rectangle {
                     width: parent.width;
-                    height: Math.max(fl.height, self.preferred-height);
-                    single-line: false;
-                    wrap: word-wrap;
-                    color: Theme.txt;
-                    font-size: 13.5px;
-                    accessible-label: Lang.en ? "Note" : "Not";
-                    selection-background-color: Theme.accent.with-alpha(0.4);
-                    selection-foreground-color: Theme.txt;
-                    init => { self.text = Notes.text; }
-                    changed has-focus => { Keyb.typing(self.has-focus); }
-                    edited => { Notes.edited(self.text); }
-                    cursor-position-changed(p) => {
-                        if p.y + fl.content-y < 0 {
-                            fl.content-y = -p.y;
-                        } else if p.y + 22px + fl.content-y > fl.height {
-                            fl.content-y = fl.height - p.y - 22px;
+                    height: nl.content-height;
+                    // what is open: slides to the note that is chosen
+                    Rectangle {
+                        visible: Notes.sel >= 0;
+                        y: Math.max(0, Notes.sel) * 46px;
+                        height: 44px;
+                        border-radius: Theme.r-row;
+                        background: Theme.tile-a;
+                        opacity: nl.soft(self.y, self.height);
+                        animate y { duration: Theme.d-follow; easing: Ease.follow; }
+                    }
+                    gl := Glide { border-radius: Theme.r-row; }
+                    for n[i] in Notes.items: row := NoteRow {
+                        y: i * 46px;
+                        width: parent.width;
+                        opacity: nl.soft(self.y, self.height);
+                        it: n;
+                        on: i == Notes.sel;
+                        property <bool> hov: self.hovered && !self.on;
+                        changed hov => { gl.hover(i, self.hov, 0px, i * 46px, nl.width, 44px); }
+                        activate => { Notes.select(i); }
+                        focused => { nl.reveal(i); }
+                    }
+                }
+            }
+            if Notes.items.length == 0: Text {
+                y: 56px;
+                width: parent.width;
+                text: Lang.en ? "No matches" : "Eşleşen not yok";
+                color: Theme.sub;
+                font-size: 12.5px;
+                horizontal-alignment: center;
+            }
+        }
+        // the open note
+        if Notes.any && Notes.has: Rectangle {
+            x: root.side + 8px;
+            width: parent.width - self.x;
+            height: parent.height;
+            border-radius: Theme.r-card;
+            background: Theme.tile;
+            fl := Scroller {
+                x: 16px;
+                y: 12px;
+                width: parent.width - 26px;
+                height: parent.height - 12px - 40px;
+                content-height: Math.max(self.height, body.preferred-height);
+                function show(y: length) {
+                    if y + self.content-y < 0 {
+                        self.content-y = -y;
+                    } else if y + 24px + self.content-y > self.height {
+                        self.content-y = Math.min(0px, self.height - y - 24px);
+                    }
+                }
+                // the space under the last line goes on writing there
+                TouchArea {
+                    y: body.preferred-height;
+                    height: Math.max(0px, fl.content-height - self.y);
+                    mouse-cursor: MouseCursor.text;
+                    clicked => { Notes.tail(); }
+                }
+                body := VerticalLayout {
+                    width: fl.width - 8px;
+                    alignment: start;
+                    head := Rectangle {
+                        height: Math.max(24px, ht.preferred-height) + 6px;
+                        property <int> load: Notes.load;
+                        changed load => {
+                            ht.text = Notes.title;
+                            fl.content-y = 0;
+                        }
+                        Timer {
+                            interval: 16ms;
+                            running: Notes.caret && Notes.caret-row < 0;
+                            triggered => {
+                                Notes.caret = false;
+                                ht.focus();
+                                ht.set-selection-offsets(Notes.caret-at, Notes.caret-at);
+                            }
+                        }
+                        if ht.text == "" && ht.preedit-text == "": Text {
+                            x: 0;
+                            y: 0;
+                            text: Lang.en ? "Title" : "Başlık";
+                            color: Theme.dim;
+                            font-size: 17px;
+                            font-weight: 600;
+                        }
+                        ht := TextInput {
+                            property <length> cy;
+                            y: 0;
+                            width: parent.width;
+                            height: self.preferred-height;
+                            single-line: false;
+                            wrap: word-wrap;
+                            color: Theme.txt;
+                            font-size: 17px;
+                            font-weight: 600;
+                            accessible-label: Lang.en ? "Title" : "Başlık";
+                            selection-background-color: Theme.accent.with-alpha(0.4);
+                            selection-foreground-color: Theme.txt;
+                            init => { self.text = Notes.title; }
+                            changed has-focus => {
+                                Notes.typing = self.has-focus;
+                                Keyb.typing(self.has-focus);
+                                if self.has-focus { Notes.at-row = -1; }
+                            }
+                            edited => { Notes.title-typed(self.text); }
+                            cursor-position-changed(p) => {
+                                self.cy = p.y;
+                                if self.has-focus { fl.show(p.y); }
+                            }
+                            key-pressed(e) => {
+                                if e.text == Key.Return {
+                                    Notes.title-enter(self.cursor-position-byte-offset);
+                                    return accept;
+                                }
+                                if e.text == Key.DownArrow && !e.modifiers.shift && self.cy + 28px > self.preferred-height {
+                                    Notes.step(-1, 1);
+                                    return accept;
+                                }
+                                reject
+                            }
                         }
                     }
+                    for b[i] in Notes.blocks: line := NoteLine {
+                        b: b;
+                        i: i;
+                        last: i == Notes.blocks.length - 1;
+                        caret-at(y) => { fl.show(line.y + y); }
+                    }
+                }
+            }
+            HorizontalLayout {
+                x: 10px;
+                y: parent.height - 36px;
+                width: parent.width - 20px;
+                height: 28px;
+                spacing: 4px;
+                IconButton {
+                    commands: "M9 6h12M9 12h12M9 18h12M3.500 6h.01M3.500 12h.01M3.500 18h.01";
+                    tooltip: Lang.en ? "To-do line" : "Yapılacak satırı";
+                    clicked => { Notes.toggle(); }
+                }
+                IconButton {
+                    commands: Ic6.pin;
+                    glyph: 15px;
+                    tooltip: Notes.pinned ? (Lang.en ? "Unpin" : "Sabitlemeyi kaldır") : (Lang.en ? "Pin to the top" : "Üste sabitle");
+                    on: Notes.pinned;
+                    on-color: Theme.ink;
+                    clicked => { Notes.pin(); }
+                }
+                IconButton {
+                    commands: Ic.copy;
+                    glyph: 15px;
+                    tooltip: Lang.en ? "Copy note" : "Notu kopyala";
+                    clicked => { Notes.copy(); }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                IconButton {
+                    commands: Ic6.trash;
+                    tooltip: Notes.arm ? (Lang.en ? "Press again to delete" : "Silmek için tekrar bas") : (Lang.en ? "Delete note" : "Notu sil");
+                    on: Notes.arm;
+                    on-color: Theme.err;
+                    clicked => { Notes.remove(); }
                 }
             }
         }
@@ -2441,17 +2870,38 @@ slint::slint! {
 
     // ---- clipboard history (app.js tClip / vClip) ----
     export struct ClipLine { text: string, image: bool, pinned: bool }
-    export struct ClipChip { id: string, text: string, image: bool, thumb: image, has-thumb: bool, meta: string, pinned: bool }
+    // kind: 1 text, 2 link, 3 picture, 4 colour, 5 code (clips::Kind)
+    export struct ClipRow { id: string, kind: int, title: string, sub: string, time: string, pinned: bool, color: color, thumb: image, has-thumb: bool }
     export global Clips {
         // The tile's lines (newest first, at most three).
         in property <[ClipLine]> lines;
-        in property <[ClipChip]> chips;
+        in property <[ClipRow]> rows;
+        in property <bool> any;
+        // Changes whenever `rows` were made anew.
+        in property <int> drawn;
+        in property <int> sel: -1;
+        // 0 all, a kind, 6 pinned
+        in property <int> only;
         in-out property <string> query;
+        // The large view beside the list (settings.clipPreview), and what it shows.
+        in property <bool> preview;
+        in property <int> kind;
+        in property <string> text;
+        in property <string> meta;
+        in property <color> color;
+        in property <image> picture;
+        in property <bool> pinned;
         callback search(string);
+        callback filter(int);
+        callback choose(string);
+        callback step(int);
         callback copy(string);
+        callback open(string);
         callback pin(string);
         callback remove(string);
         callback clear();
+        callback toggle-preview();
+        public pure function chosen() -> string { return self.sel >= 0 ? self.rows[self.sel].id : ""; }
     }
 
     component ClipTileContent inherits Rectangle {
@@ -2513,151 +2963,146 @@ slint::slint! {
         }
     }
 
-    // .chip: a copied text or picture; click copies it again, pin / delete on hover.
-    component ClipCard inherits Rectangle {
-        in property <ClipChip> c;
-        in property <int> index;
+    // The sign of a copied thing: the colour itself, the picture, or what kind it is.
+    component ClipSign inherits Rectangle {
+        in property <ClipRow> r;
+        width: 30px;
+        height: 30px;
+        border-radius: 9px;
+        clip: true;
+        background: root.r.kind == 4 ? root.r.color
+            : root.r.kind == 2 ? Theme.accent.with-alpha(0.18)
+            : root.r.kind == 5 ? Theme.ok.with-alpha(0.18) : Theme.tile-a;
+        if root.r.has-thumb: Image { width: 30px; height: 30px; source: root.r.thumb; image-fit: cover; }
+        if root.r.kind != 4 && !root.r.has-thumb: Icon {
+            width: 15px;
+            height: 15px;
+            d: root.r.kind == 2 ? "M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"
+                : root.r.kind == 3 ? Ic6.image
+                : root.r.kind == 5 ? "M8 7l-5 5 5 5M16 7l5 5-5 5" : "M5 7V5h14v2M9 19h6M12 5v14";
+            tint: root.r.kind == 2 ? Theme.ink : root.r.kind == 5 ? Theme.ok : Theme.sub;
+        }
+    }
+
+    // A small button on a row; the caller puts its touch area in.
+    component ClipAct inherits Rectangle {
+        in property <string> d;
+        in property <string> label;
+        in property <bool> on;
+        in property <bool> lit;
+        y: 8px;
+        width: 28px;
+        height: 28px;
+        border-radius: 14px;
+        background: root.on ? Theme.tile-a : transparent;
+        accessible-role: button;
+        accessible-label: root.label;
+        Icon { width: 14px; height: 14px; d: root.d; tint: root.lit ? Theme.ink : root.on ? Theme.txt : Theme.sub; }
+        @children
+    }
+
+    component ClipItem inherits Rectangle {
+        in property <ClipRow> r;
+        in property <bool> on;
+        // no large view: a click copies
+        in property <bool> wide;
+        callback focused();
+        // The buttons take the pointer from the row, which stays lit under them.
+        out property <bool> hovered: ct.has-hover || b1.has-hover || b2.has-hover;
+        height: 44px;
         border-radius: Theme.r-row;
         accessible-role: button;
-        accessible-label: (root.c.image ? (Lang.en ? "Picture" : "Görsel") : root.c.text) + " · " + root.c.meta;
-        property <bool> flash;
-        // .chip.flash: tile-a for a moment after the copy.
-        background: root.flash ? Theme.tile-a : ct.has-hover ? Theme.tile-h : Theme.tile;
-        animate background { duration: Theme.d-touch; easing: Ease.touch; }
-        Timer {
-            interval: 300ms;
-            running: root.flash;
-            triggered => { root.flash = false; }
+        accessible-label: root.r.title;
+        accessible-description: root.r.sub + " · " + root.r.time;
+        accessible-action-default => { root.act(); }
+        function act() {
+            Clips.choose(root.r.id);
+            if root.wide { Clips.copy(root.r.id); }
         }
-        // .enter stagger, capped so a long list does not take long to settle
-        property <bool> ready;
-        init => { self.ready = true; }
-        // seen: faded in; soft: cut off by the list's edge (Scroller)
-        in property <float> soft: 1;
-        property <float> seen: self.ready ? 1 : 0;
-        animate seen { duration: Theme.enter; delay: Theme.wave(root.index); easing: Ease.out; }
-        opacity: self.seen * self.soft;
-        Bloom {
-            width: parent.width;
-            height: parent.height;
-            border-radius: Theme.r-row;
-            pressed: ct.pressed;
-            px: ct.pressed-x;
-            py: ct.pressed-y;
-        }
-        // .chip.pinned: accent ring
-        if root.c.pinned: Rectangle {
-            border-radius: Theme.r-row;
-            border-width: 1.5px;
-            border-color: Theme.accent.with-alpha(0.6);
-        }
-        if !root.c.image: Text {
-            x: 12px;
-            y: 10px;
-            width: parent.width - 24px;
-            // two lines (.chip span: -webkit-line-clamp: 2)
-            height: 34px;
-            text: root.c.text;
+        Bloom { width: parent.width; height: parent.height; border-radius: Theme.r-row; pressed: ct.pressed; px: ct.pressed-x; py: ct.pressed-y; }
+        ClipSign { x: 8px; r: root.r; }
+        Text {
+            x: 48px;
+            y: 4px;
+            width: parent.width - self.x - 72px;
+            height: 19px;
+            text: root.r.title;
             color: Theme.txt;
-            font-size: 12.5px;
-            wrap: word-wrap;
+            font-size: 13px;
+            vertical-alignment: center;
             overflow: elide;
         }
-        if root.c.image: Rectangle {
-            x: 6px;
-            y: 6px;
-            width: parent.width - 12px;
-            height: 50px;
-            border-radius: 8px;
-            clip: true;
-            background: Theme.well;
-            if root.c.has-thumb: Image {
-                width: parent.width;
-                height: parent.height;
-                source: root.c.thumb;
-                image-fit: cover;
-            }
-        }
         Text {
-            x: root.c.image ? 8px : 12px;
-            y: parent.height - self.height - (root.c.image ? 7px : 10px);
-            width: parent.width - 2 * self.x;
-            text: root.c.meta;
-            color: Theme.dim;
-            font-size: 11px;
+            x: 48px;
+            y: 22px;
+            width: parent.width - self.x - 72px;
+            height: 17px;
+            text: root.r.sub;
+            color: Theme.sub;
+            font-size: 11.5px;
+            vertical-alignment: center;
             overflow: elide;
         }
         ct := TouchArea {
             mouse-cursor: MouseCursor.pointer;
-            clicked => {
-                root.flash = true;
-                Clips.copy(root.c.id);
-            }
+            clicked => { root.act(); }
+            double-clicked => { if !root.wide { Clips.copy(root.r.id); } }
         }
-        // .cp / .cx: shown on hover (the pin stays on a pinned chip)
-        property <bool> tools: ct.has-hover || pt.has-hover || xt.has-hover || ck.has-focus;
-        Rectangle {
-            x: parent.width - 48px;
-            y: 5px;
-            width: 20px;
-            height: 20px;
-            border-radius: 10px;
-            background: root.c.pinned && !root.tools ? transparent : Theme.panel-2;
-            opacity: root.tools || root.c.pinned ? 1 : 0;
-            animate opacity { duration: Theme.d-touch; easing: Ease.touch; }
-            Icon {
-                x: 4px;
-                y: 4px;
-                width: 12px;
-                height: 12px;
-                d: Ic6.pin;
-                tint: root.c.pinned ? Theme.ink : pt.has-hover ? Theme.txt : Theme.sub;
+        HorizontalLayout {
+            x: parent.width - self.width - 10px;
+            width: 62px;
+            height: parent.height;
+            alignment: end;
+            spacing: 5px;
+            visible: !root.hovered;
+            if root.r.pinned: VerticalLayout {
+                alignment: center;
+                Icon { width: 11px; height: 11px; d: Ic6.pin; tint: Theme.ink; }
             }
-            Tipper { width: parent.width; height: parent.height; text: root.c.pinned ? (Lang.en ? "Unpin" : "Sabitlemeyi kaldır") : (Lang.en ? "Pin" : "Sabitle"); on: pt.has-hover; pressed: pt.pressed; }
-            pt := TouchArea {
-                mouse-cursor: MouseCursor.pointer;
-                clicked => { Clips.pin(root.c.id); }
-            }
+            Text { text: root.r.time; color: Theme.dim; font-size: 11.5px; vertical-alignment: center; }
         }
-        Rectangle {
-            x: parent.width - 25px;
-            y: 5px;
-            width: 20px;
-            height: 20px;
-            border-radius: 10px;
-            background: Theme.panel-2;
-            opacity: root.tools ? 1 : 0;
-            animate opacity { duration: Theme.d-touch; easing: Ease.touch; }
-            Icon {
-                x: 4.5px;
-                y: 4.5px;
-                width: 11px;
-                height: 11px;
-                d: Ic.x;
-                tint: xt.has-hover ? Theme.txt : Theme.sub;
-            }
-            Tipper { width: parent.width; height: parent.height; text: Lang.en ? "Delete" : "Sil"; on: xt.has-hover; pressed: xt.pressed; }
-            xt := TouchArea {
+        // on the row: copy beside the large view, which has the rest; pin and delete without it
+        ClipAct {
+            x: parent.width - 62px;
+            visible: root.hovered && root.wide;
+            d: Ic6.pin;
+            lit: root.r.pinned;
+            label: root.r.pinned ? (Lang.en ? "Unpin" : "Sabitlemeyi kaldır") : (Lang.en ? "Pin" : "Sabitle");
+            on: b1.has-hover;
+            b1 := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { Clips.pin(root.r.id); } }
+        }
+        ClipAct {
+            x: parent.width - 34px;
+            visible: root.hovered;
+            d: root.wide ? Ic6.trash : Ic.copy;
+            label: root.wide ? (Lang.en ? "Delete" : "Sil") : (Lang.en ? "Copy" : "Kopyala");
+            on: b2.has-hover;
+            b2 := TouchArea {
                 mouse-cursor: MouseCursor.pointer;
-                clicked => { Clips.remove(root.c.id); }
+                clicked => { if root.wide { Clips.remove(root.r.id); } else { Clips.copy(root.r.id); } }
             }
         }
         if ck.has-focus: FocusRing { radius: Theme.r-row; w: root.width; h: root.height; }
         // Keyboard: Enter / Space copies, P pins, Delete removes.
         ck := FocusScope {
             focus-on-click: false;
+            changed has-focus => {
+                if self.has-focus {
+                    root.focused();
+                    Clips.choose(root.r.id);
+                }
+            }
             key-pressed(e) => {
                 if e.text == Key.Return || e.text == " " {
-                    root.flash = true;
-                    Clips.copy(root.c.id);
+                    Clips.copy(root.r.id);
                     return accept;
                 }
                 if e.text == "p" || e.text == "P" {
-                    Clips.pin(root.c.id);
+                    Clips.pin(root.r.id);
                     return accept;
                 }
                 if e.text == Key.Delete {
-                    Clips.remove(root.c.id);
+                    Clips.remove(root.r.id);
                     return accept;
                 }
                 reject
@@ -2665,64 +3110,222 @@ slint::slint! {
         }
     }
 
+    // The search of the page's header. Up and down choose, Enter copies.
+    component ClipSearch inherits Field {
+        // Came with its shortcut: ready to type.
+        in property <bool> by-key;
+        property <bool> armed: true;
+        changed by-key => { root.armed = true; }
+        width: 190px;
+        height: 28px;
+        radius: 14px;
+        placeholder: Lang.en ? "Search" : "Ara";
+        init => { self.text = Clips.query; }
+        // The field can take the keyboard only after the page has been laid out once.
+        Timer {
+            interval: 60ms;
+            running: root.by-key && root.armed;
+            triggered => {
+                root.armed = false;
+                root.focus-in();
+            }
+        }
+        edited(t) => { Clips.search(t); }
+        accepted => { if Clips.sel >= 0 { Clips.copy(Clips.chosen()); } }
+        key(e) => {
+            if e.text == Key.DownArrow {
+                Clips.step(1);
+                return accept;
+            }
+            if e.text == Key.UpArrow {
+                Clips.step(-1);
+                return accept;
+            }
+            reject
+        }
+    }
+
     component ClipPage inherits Rectangle {
-        VerticalLayout {
-            spacing: 6px;
-            // .csearch
-            Rectangle {
-                height: 34px;
-                border-radius: Theme.r-field;
-                background: Theme.well;
-                border-width: q.focused ? 1.5px : Theme.hair;
-                border-color: q.focused ? Theme.accent : Theme.panel-line;
-                animate border-color { duration: Theme.d-touch; easing: Ease.touch; }
-                TouchArea {
-                    mouse-cursor: MouseCursor.text;
-                    clicked => { q.focus-in(); }
-                }
-                HorizontalLayout {
-                    padding-left: 12px;
-                    padding-right: 12px;
-                    spacing: 9px;
-                    VerticalLayout {
-                        alignment: center;
-                        Icon { width: 15px; height: 15px; d: Ic6.search; tint: Theme.dim; }
+        property <length> side: Clips.preview ? 306px : root.width;
+        animate side { duration: Theme.d-follow; easing: Ease.follow; }
+        if !Clips.any: Rectangle {
+            border-radius: Theme.r-card;
+            background: Theme.tile;
+            Welcome {
+                icon: Ic.clip;
+                title: Lang.en ? "What you copy waits here" : "Kopyaladıkların burada birikir";
+                text: Lang.en ? "Texts, links, colours and pictures. Ctrl+Alt+V opens this page from anywhere."
+                    : "Metin, bağlantı, renk ve görseller. Ctrl+Alt+V bu sayfayı her yerden açar.";
+            }
+        }
+        if Clips.any: Seg {
+            x: 0;
+            y: 0;
+            items: Lang.en ? ["All", "Text", "Links", "Pictures", "Colours", "Code", "Pinned"]
+                : ["Tümü", "Metin", "Bağlantı", "Görsel", "Renk", "Kod", "Sabit"];
+            sel: Clips.only;
+            chosen(i) => { Clips.filter(i); }
+        }
+        if Clips.any: Rectangle {
+            x: 0;
+            y: 36px;
+            width: root.side;
+            height: parent.height - 36px;
+            border-radius: Theme.r-card;
+            background: Theme.tile;
+            list := Scroller {
+                x: 6px;
+                y: 6px;
+                width: parent.width - 12px;
+                height: parent.height - 12px;
+                content-height: Clips.rows.length * 46px - 2px;
+                function reveal(i: int) {
+                    if i < 0 { return; }
+                    if i * 46px + self.content-y < 0 {
+                        self.content-y = -i * 46px;
+                    } else if i * 46px + 44px + self.content-y > self.height {
+                        self.content-y = self.height - i * 46px - 44px;
                     }
-                    q := Input {
-                        horizontal-stretch: 1;
-                        placeholder: Lang.en ? "Search the clipboard" : "Panoda ara";
-                        init => { self.text = Clips.query; }
-                        edited(t) => { Clips.search(t); }
+                }
+                property <int> sel: Clips.sel;
+                changed sel => { self.reveal(self.sel); }
+                Rectangle {
+                    width: parent.width;
+                    height: list.content-height;
+                    Rectangle {
+                        visible: Clips.sel >= 0;
+                        y: Math.max(0, Clips.sel) * 46px;
+                        height: 44px;
+                        border-radius: Theme.r-row;
+                        background: Theme.tile-a;
+                        opacity: list.soft(self.y, self.height);
+                        animate y { duration: Theme.d-follow; easing: Ease.follow; }
+                    }
+                    gl := Glide { border-radius: Theme.r-row; }
+                    for c[i] in Clips.rows: row := ClipItem {
+                        y: i * 46px;
+                        width: parent.width;
+                        opacity: list.soft(self.y, self.height);
+                        r: c;
+                        on: i == Clips.sel;
+                        wide: !Clips.preview;
+                        property <bool> hov: self.hovered && !self.on;
+                        changed hov => { gl.hover(i, self.hov, 0px, i * 46px, list.width, 44px); }
+                        focused => { list.reveal(i); }
                     }
                 }
             }
-            // .clist: four columns of 84 px chips (Electron 92; compact layout)
-            list := Scroller {
-                vertical-stretch: 1;
-                content-height: cl.height;
-                cl := Rectangle {
-                    width: parent.width;
-                    height: Math.max(84px, Math.ceil(Clips.chips.length / 4) * 92px - 8px);
-                    for c[i] in Clips.chips: ClipCard {
-                        x: Math.mod(i, 4) * (self.width + 8px);
-                        y: Math.floor(i / 4) * 92px;
-                        width: (parent.width - 3 * 8px) / 4;
-                        height: 84px;
-                        soft: list.soft(self.y, self.height);
-                        c: c;
-                        index: i;
-                    }
-                    if Clips.chips.length == 0: Rectangle {
-                        height: 84px;
-                        border-radius: Theme.r-card;
-                        background: Theme.tile;
-                        Text {
-                            text: Clips.query != "" ? (Lang.en ? "No matches" : "Eşleşen öğe yok") : (Lang.en ? "Nothing copied yet" : "Henüz bir şey kopyalanmadı");
-                            color: Theme.dim;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                        }
-                    }
+            if Clips.rows.length == 0: Text {
+                y: 20px;
+                width: parent.width;
+                text: Clips.query != "" ? (Lang.en ? "No matches" : "Eşleşen öğe yok") : (Lang.en ? "Nothing of this kind" : "Bu türden bir şey yok");
+                color: Theme.sub;
+                font-size: 12.5px;
+                horizontal-alignment: center;
+            }
+        }
+        // the large view
+        if Clips.any && Clips.preview && Clips.sel >= 0: Rectangle {
+            x: root.side + 8px;
+            y: 36px;
+            width: parent.width - self.x;
+            height: parent.height - 36px;
+            border-radius: Theme.r-card;
+            background: Theme.tile;
+            clip: true;
+            if Clips.kind == 3: Rectangle {
+                x: 10px;
+                y: 10px;
+                width: parent.width - 20px;
+                height: parent.height - 10px - 68px;
+                border-radius: 10px;
+                background: Theme.well;
+                clip: true;
+                Image { width: parent.width; height: parent.height; source: Clips.picture; image-fit: contain; }
+            }
+            if Clips.kind == 4: Rectangle {
+                x: 10px;
+                y: 10px;
+                width: parent.width - 20px;
+                height: parent.height - 10px - 96px;
+                border-radius: 10px;
+                background: Clips.color;
+            }
+            if Clips.kind == 4: Text {
+                x: 16px;
+                y: parent.height - 90px;
+                text: Clips.text;
+                color: Theme.txt;
+                font-size: 15px;
+                font-weight: 600;
+            }
+            if Clips.kind != 3 && Clips.kind != 4: view := Scroller {
+                x: 16px;
+                y: 14px;
+                width: parent.width - 26px;
+                height: parent.height - 14px - 70px;
+                content-height: Math.max(self.height, vt.preferred-height);
+                property <string> shown: Clips.text;
+                changed shown => { self.content-y = 0; }
+                // an input that cannot be changed: a part of the text can be selected and copied
+                vt := TextInput {
+                    width: view.width - 8px;
+                    height: Math.max(view.height, self.preferred-height);
+                    read-only: true;
+                    single-line: false;
+                    wrap: word-wrap;
+                    text: Clips.text;
+                    color: Theme.txt;
+                    font-size: 13px;
+                    selection-background-color: Theme.accent.with-alpha(0.4);
+                    selection-foreground-color: Theme.txt;
+                }
+            }
+            Text {
+                x: 16px;
+                y: parent.height - 64px;
+                width: parent.width - 32px;
+                text: Clips.meta;
+                color: Theme.sub;
+                font-size: 12px;
+                overflow: elide;
+            }
+            HorizontalLayout {
+                x: 10px;
+                y: parent.height - 40px;
+                width: parent.width - 20px;
+                height: 30px;
+                spacing: 6px;
+                Btn {
+                    width: self.preferred-width;
+                    height: 30px;
+                    radius: 15px;
+                    primary: true;
+                    icon: Ic.copy;
+                    icon-size: 13px;
+                    text: Lang.en ? "Copy" : "Kopyala";
+                    clicked => { Clips.copy(Clips.chosen()); }
+                }
+                if Clips.kind == 2: Btn {
+                    width: self.preferred-width;
+                    height: 30px;
+                    radius: 15px;
+                    text: Lang.en ? "Open" : "Aç";
+                    clicked => { Clips.open(Clips.chosen()); }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                IconButton {
+                    commands: Ic6.pin;
+                    glyph: 15px;
+                    tooltip: Clips.pinned ? (Lang.en ? "Unpin" : "Sabitlemeyi kaldır") : (Lang.en ? "Pin" : "Sabitle");
+                    on: Clips.pinned;
+                    on-color: Theme.ink;
+                    clicked => { Clips.pin(Clips.chosen()); }
+                }
+                IconButton {
+                    commands: Ic6.trash;
+                    tooltip: Lang.en ? "Delete" : "Sil";
+                    clicked => { Clips.remove(Clips.chosen()); }
                 }
             }
         }
@@ -3058,6 +3661,10 @@ slint::slint! {
         in property <float> flat;
         in property <bool> expanded;
         in property <string> name;
+        // No panel drops out of it: a click leads into the island's.
+        in property <bool> plain;
+        // Where it was clicked.
+        out property <length> at: bt.mouse-x;
         callback tap();
         // Its size or presence changed: the window may have to.
         callback fit();
@@ -3081,11 +3688,12 @@ slint::slint! {
         opacity: self.on ? 1 : 0;
         animate opacity { duration: Theme.d-touch; easing: Ease.touch; }
         visible: self.opacity > 0;
-        property <length> top-r: self.height / 2 * (1 - self.flat);
+        property <length> bot-r: self.height / 2 * Theme.round;
+        property <length> top-r: self.bot-r * (1 - self.flat);
         border-top-left-radius: self.top-r;
         border-top-right-radius: self.top-r;
-        border-bottom-left-radius: self.height / 2;
-        border-bottom-right-radius: self.height / 2;
+        border-bottom-left-radius: self.bot-r;
+        border-bottom-right-radius: self.bot-r;
         background: Theme.glass ? transparent : Theme.panel-2;
         clip: true;
         changed on => { root.fit(); }
@@ -3097,11 +3705,11 @@ slint::slint! {
         changed opacity => { self.moved(); }
         changed top-r => { self.moved(); }
         public function moved() {
-            root.told(self.x, self.y, self.width, self.height, self.top-r, self.height / 2, self.opacity);
+            root.told(self.x, self.y, self.width, self.height, self.top-r, self.bot-r, self.opacity);
         }
         accessible-role: button;
         accessible-label: root.name;
-        accessible-expandable: true;
+        accessible-expandable: !root.plain;
         accessible-expanded: root.expanded;
         accessible-action-default => { root.tap(); }
         Rectangle {
@@ -3115,7 +3723,7 @@ slint::slint! {
             border-color: Theme.rim;
         }
         @children
-        if bk.has-focus: FocusRing { radius: parent.height / 2; w: parent.width; h: parent.height; }
+        if bk.has-focus: FocusRing { radius: root.bot-r; w: parent.width; h: parent.height; }
         bk := FocusScope {
             enabled: root.on;
             focus-on-click: false;
@@ -3161,7 +3769,7 @@ slint::slint! {
         opacity: self.on ? 1 : 0;
         animate opacity { duration: Theme.d-touch; easing: Ease.touch; }
         visible: self.opacity > 0;
-        property <length> r: Math.min(24px, self.height / 2);
+        property <length> r: Math.min(24px, self.height / 2) * Theme.round;
         border-radius: self.r;
         background: Theme.glass && !self.covers ? transparent : Theme.panel-2;
         border-width: Theme.glass ? 0px : Theme.hair;
@@ -3860,6 +4468,8 @@ slint::slint! {
         callback edit(int);
         // True when the field should be cleared.
         callback paste(string) -> bool;
+        // A reminder with nothing to open, at one of the offered times.
+        callback plain-at(int, string);
         // the due card
         in property <string> due-name;
         in property <string> due-sub;
@@ -3996,8 +4606,12 @@ slint::slint! {
             RemHead { name: Rem.name; sub: Rem.place; link: Rem.link; plain: Rem.plain; }
             if !Rem.picking: RemField {
                 icon: Ic6.note;
-                placeholder: Lang.en ? "Add a note" : "Not ekle";
-                init => { self.text = Rem.note; }
+                // without a link, a file or a name, the line is what to remind of
+                placeholder: Rem.plain && Rem.place == "" && !Rem.editing ? (Lang.en ? "What should I remind you of?" : "Neyi hatırlatayım?") : (Lang.en ? "Add a note" : "Not ekle");
+                init => {
+                    self.text = Rem.note;
+                    if Rem.plain && !Rem.editing { self.focus-in(); }
+                }
                 edited(t) => { Rem.note = t; }
                 accepted => { Rem.done(Rem.note); }
             }
@@ -4075,7 +4689,7 @@ slint::slint! {
                 spacing: 8px;
                 RemBtn {
                     height: 34px;
-                    text: Rem.editing ? (Lang.en ? "Delete" : "Sil") : Rem.link ? (Lang.en ? "Cancel" : "Vazgeç") : (Lang.en ? "To the shelf" : "Rafa koy");
+                    text: Rem.editing ? (Lang.en ? "Delete" : "Sil") : Rem.link || Rem.plain ? (Lang.en ? "Cancel" : "Vazgeç") : (Lang.en ? "To the shelf" : "Rafa koy");
                     clicked => { Rem.other(); }
                 }
                 RemBtn {
@@ -4092,8 +4706,8 @@ slint::slint! {
         VerticalLayout {
             spacing: 8px;
             add := RemField {
-                icon: RemIc.link;
-                placeholder: Lang.en ? "Paste a link or a file path" : "Bağlantı ya da dosya yolu yapıştır";
+                icon: RemIc.clock;
+                placeholder: Lang.en ? "What should I remind you of? Write it or paste a link" : "Neyi hatırlatayım? Yaz ya da bağlantı yapıştır";
                 accepted => { if Rem.paste(self.text) { self.text = ""; } }
             }
             list := Scroller {
@@ -4179,15 +4793,25 @@ slint::slint! {
                 }
             }
         }
-        if Rem.rows.length == 0: Text {
+        if Rem.rows.length == 0: Rectangle {
             y: 42px;
-            width: parent.width;
-            height: 60px;
-            text: Lang.en ? "Drag a link or a file onto the island" : "Bir bağlantıyı ya da dosyayı adanın üstüne sürükle";
-            color: Theme.dim;
-            font-size: 13px;
-            horizontal-alignment: center;
-            vertical-alignment: center;
+            height: parent.height - 42px;
+            border-radius: Theme.r-card;
+            background: Theme.tile;
+            Welcome {
+                icon: RemIc.clock;
+                title: Lang.en ? "What you want to get back to waits here" : "Sonra bakacakların burada bekler";
+                text: Lang.en ? "Write above what to remember and choose when. A link or a file can also be dragged onto the island."
+                    : "Ne hatırlatacağımı yukarıya yaz, zamanını seç. Bir bağlantıyı ya da dosyayı adanın üstüne de sürükleyebilirsin.";
+                for o[i] in Rem.offers: Btn {
+                    width: self.preferred-width;
+                    height: 30px;
+                    radius: 15px;
+                    weight: 500;
+                    text: o;
+                    clicked => { Rem.plain-at(i, add.text); }
+                }
+            }
         }
     }
 
@@ -4421,14 +5045,14 @@ slint::slint! {
     }
 
     // ---------- system monitor (vMon, tMonitor) ----------
-    // .gauge: CPU on the outer ring (#2fc7a8), memory on the inner one (accent), CPU in the
+    // .gauge: CPU on the outer ring (accent), memory on the inner one (teal), CPU in the
     // middle; the arcs ease to each new reading over 1.2 s (stroke-dashoffset transition).
     component Gauge inherits Rectangle {
         property <float> c: SysMon.cpu / 100;
         property <float> m: SysMon.mem / 100;
         animate c, m { duration: Theme.reduce-motion ? 1ms : 1200ms; easing: Ease.out; }
-        property <color> cc: Theme.load(SysMon.cpu, #2fc7a8);
-        property <color> mc: Theme.load(SysMon.mem, Theme.accent);
+        property <color> cc: SysMon.cpu-tint;
+        property <color> mc: SysMon.mem-tint;
         animate cc, mc { duration: Theme.d-follow; }
         in property <length> side: 46px;
         width: self.side;
@@ -4466,7 +5090,7 @@ slint::slint! {
                     spacing: 4px;
                     VerticalLayout {
                         alignment: center;
-                        Rectangle { width: 7px; height: 7px; border-radius: 3.5px; background: Theme.load(SysMon.cpu, #2fc7a8); }
+                        Rectangle { width: 7px; height: 7px; border-radius: 3.5px; background: SysMon.cpu-tint; }
                     }
                     Text { text: Lang.en ? "Processor" : "İşlemci"; color: Theme.sub; font-size: 11px; horizontal-stretch: 1; overflow: elide; }
                     Num { text: Lang.en ? Math.round(SysMon.cpu) + "%" : "%" + Math.round(SysMon.cpu); font-size: 11px; }
@@ -4475,7 +5099,7 @@ slint::slint! {
                     spacing: 4px;
                     VerticalLayout {
                         alignment: center;
-                        Rectangle { width: 7px; height: 7px; border-radius: 3.5px; background: Theme.load(SysMon.mem, Theme.accent); }
+                        Rectangle { width: 7px; height: 7px; border-radius: 3.5px; background: SysMon.mem-tint; }
                     }
                     Text { text: Lang.en ? "Memory" : "Bellek"; color: Theme.sub; font-size: 11px; horizontal-stretch: 1; overflow: elide; }
                     Num { text: Lang.en ? Math.round(SysMon.mem) + "%" : "%" + Math.round(SysMon.mem); font-size: 11px; }
@@ -4484,193 +5108,312 @@ slint::slint! {
         }
     }
 
-    // spark(): the filled area under a line (fading to nothing) and the line itself, an optional
-    // second line over it; stretched to its box like the SVG (preserveAspectRatio none).
-    component Spark inherits Rectangle {
-        in property <string> line;
-        in property <string> area;
+    // How full something is.
+    component FillBar inherits Rectangle {
+        in property <float> frac;
         in property <color> tint;
-        in property <string> line2;
-        in property <color> tint2;
-        if root.area != "": Path {
-            width: root.width;
-            height: root.height;
-            viewbox-x: 0;
-            viewbox-y: 0;
-            viewbox-width: 300;
-            viewbox-height: 100;
-            commands: root.area;
-            fill: @linear-gradient(180deg, root.tint.with-alpha(0.45) 0%, root.tint.with-alpha(0) 100%);
-        }
-        if root.line != "": Path {
-            width: root.width;
-            height: root.height;
-            viewbox-x: 0;
-            viewbox-y: 0;
-            viewbox-width: 300;
-            viewbox-height: 100;
-            commands: root.line;
-            fill: transparent;
-            stroke: root.tint;
-            stroke-width: 1.6px;
-        }
-        if root.line2 != "": Path {
-            width: root.width;
-            height: root.height;
-            viewbox-x: 0;
-            viewbox-y: 0;
-            viewbox-width: 300;
-            viewbox-height: 100;
-            commands: root.line2;
-            fill: transparent;
-            stroke: root.tint2;
-            stroke-width: 1.3px;
+        height: 5px;
+        border-radius: self.height / 2;
+        background: Theme.faint;
+        Rectangle {
+            x: 0;
+            width: parent.width * Math.clamp(root.frac, 0, 1);
+            animate width { duration: Theme.reduce-motion ? 1ms : 600ms; easing: Ease.out; }
+            border-radius: self.height / 2;
+            background: root.tint;
         }
     }
 
-    // .mcard: label, big value, one line under it, the chart along the bottom half.
-    component MonCard inherits Rectangle {
-        in property <string> label;
+    // A section of the monitor in its side list: icon, name, value now, and a small picture of it.
+    component MonTab inherits Rectangle {
+        in property <int> at;
+        in property <string> name;
         in property <string> value;
-        in property <string> sub;
+        in property <string> icon;
+        property <bool> on: SysMon.sel == root.at;
+        border-radius: Theme.r-row;
+        background: touch.has-hover && !root.on ? Theme.tile : transparent;
+        animate background { duration: Theme.d-touch; easing: Ease.touch; }
+        accessible-role: tab;
+        accessible-label: root.name + ", " + root.value;
+        accessible-item-selected: root.on;
+        accessible-action-default => { SysMon.choose(root.at); }
+        Icon {
+            x: 11px;
+            y: (parent.height - self.height) / 2;
+            width: 18px;
+            height: 18px;
+            d: root.icon;
+            tint: root.on ? Theme.txt : Theme.sub-solid;
+        }
+        VerticalLayout {
+            x: 40px;
+            width: parent.width - self.x - 72px;
+            alignment: center;
+            spacing: 1px;
+            Text { text: root.name; color: Theme.sub; font-size: 12px; }
+            Num { text: root.value; font-size: 14.5px; }
+        }
+        Rectangle {
+            x: parent.width - self.width - 11px;
+            y: (parent.height - self.height) / 2;
+            width: 56px;
+            height: 26px;
+            @children
+        }
+        if keys.has-focus: FocusRing { x: 0px; y: 0px; radius: Theme.r-row - 4px; w: root.width - 8px; h: root.height - 8px; }
+        keys := FocusScope {
+            focus-on-click: false;
+            key-pressed(e) => {
+                if e.text == Key.Return || e.text == " " {
+                    SysMon.choose(root.at);
+                    return accept;
+                }
+                reject
+            }
+        }
+        touch := TouchArea {
+            mouse-cursor: MouseCursor.pointer;
+            clicked => { SysMon.choose(root.at); }
+        }
+    }
+
+    // A card of the chosen section; it comes in with a short fade.
+    component MonCard inherits Rectangle {
+        property <bool> ready: false;
+        init => { self.ready = true; }
+        opacity: self.ready ? 1 : 0;
+        animate opacity { duration: Theme.d-in; easing: Ease.out; }
         border-radius: Theme.r-card;
         background: Theme.tile;
         clip: true;
-        vertical-stretch: 1;
-        accessible-role: groupbox;
-        accessible-label: root.label + " " + root.value + ", " + root.sub;
-        @children
-        VerticalLayout {
-            alignment: start;
-            padding-left: 12px;
-            padding-right: 12px;
-            padding-top: 10px;
-            spacing: 2px;
-            Lb { text: root.label; }
-            if root.value != "": Text { text: root.value; color: Theme.txt; font-size: 22px; font-weight: 600; overflow: elide; }
-            // Two lines at most (the compact cards are narrower than Electron's); the chart runs
-            // underneath, as there.
-            if root.sub != "": Text { text: root.sub; color: Theme.sub; font-size: 11.5px; wrap: word-wrap; overflow: elide; max-height: 30px; }
-        }
     }
 
-    // vMon: CPU, memory and the busiest apps in the first row; network and storage below; the
-    // apps run down the third column. Compact: 640 x 360 panel, 8 px gaps.
+    // One of the programs that use the most: icon, name, its share as a bar, both numbers.
+    component MonProgram inherits Rectangle {
+        in property <MonRow> r;
+        accessible-role: list-item;
+        accessible-label: root.r.name + ", " + root.r.value + ", " + root.r.other;
+        Rectangle {
+            x: 10px;
+            y: (parent.height - self.height) / 2;
+            width: 20px;
+            height: 20px;
+            border-radius: 6px;
+            background: root.r.has-icon ? transparent : Theme.faint;
+            if root.r.has-icon: Image { width: 20px; height: 20px; source: root.r.icon; }
+            // Windows' four panes
+            if root.r.windows: Path {
+                x: 5px;
+                y: 5px;
+                width: 10px;
+                height: 10px;
+                viewbox-width: 10;
+                viewbox-height: 10;
+                commands: "M0 0h4.5v4.5h-4.5zM5.5 0h4.5v4.5h-4.5zM0 5.5h4.5v4.5h-4.5zM5.5 5.5h4.5v4.5h-4.5z";
+                fill: Theme.sub-solid;
+            }
+            if !root.r.has-icon && !root.r.windows: Text {
+                text: root.r.letter;
+                color: Theme.txt;
+                font-size: 11.5px;
+                font-weight: 600;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+        Text {
+            x: 40px;
+            width: bar.x - self.x - 10px;
+            height: parent.height;
+            text: root.r.name;
+            color: Theme.txt;
+            font-size: 13px;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        bar := FillBar {
+            x: parent.width - 234px;
+            y: (parent.height - self.height) / 2;
+            width: 104px;
+            frac: root.r.bar;
+            tint: SysMon.sel == 1 ? SysMon.teal : Theme.accent;
+        }
+        Num { x: parent.width - 126px; width: 56px; height: parent.height; text: root.r.value; font-size: 13px; align: 1; }
+        Num { x: parent.width - 68px; width: 56px; height: parent.height; text: root.r.other; ink: Theme.sub; font-size: 12px; font-weight: 400; align: 1; }
+    }
+
+    // vMon: the four readings on the left; the chosen one's last seconds on the right, and for the
+    // processor and the memory the programs that use the most of it.
     component MonitorPage inherits Rectangle {
-        HorizontalLayout {
-            spacing: 8px;
-            VerticalLayout {
-                spacing: 8px;
-                horizontal-stretch: 1;
-                MonCard {
-                    label: Lang.en ? "PROCESSOR" : "İŞLEMCİ";
-                    value: SysMon.cpu-v;
-                    sub: SysMon.cpu-sub;
-                    Spark { y: parent.height * 0.48; height: parent.height * 0.52; line: SysMon.cpu-line; area: SysMon.cpu-area; tint: Theme.load(SysMon.cpu, Theme.accent); }
-                }
-                MonCard {
-                    label: Lang.en ? "NETWORK" : "AĞ";
-                    value: SysMon.net-v;
-                    sub: SysMon.net-sub;
-                    Spark {
-                        y: parent.height * 0.48;
-                        height: parent.height * 0.52;
-                        line: SysMon.down-line;
-                        area: SysMon.down-area;
-                        tint: Theme.accent;
-                        line2: SysMon.up-line;
-                        tint2: #2fc7a8;
-                    }
-                }
-            }
-            VerticalLayout {
-                spacing: 8px;
-                horizontal-stretch: 1;
-                MonCard {
-                    label: Lang.en ? "MEMORY" : "BELLEK";
-                    value: SysMon.mem-v;
-                    sub: SysMon.mem-sub;
-                    Spark { y: parent.height * 0.48; height: parent.height * 0.52; line: SysMon.mem-line; area: SysMon.mem-area; tint: Theme.load(SysMon.mem, #2fc7a8); }
-                }
-                // Depolama: the system drive's name and free space, then its fill (.bar2, red
-                // past 90 %).
-                Rectangle {
-                    border-radius: Theme.r-card;
-                    background: Theme.tile;
-                    vertical-stretch: 1;
-                    accessible-role: groupbox;
-                    accessible-label: (Lang.en ? "Storage " : "Depolama ") + SysMon.disk-name + ", " + SysMon.disk-sub;
-                    VerticalLayout {
-                        alignment: start;
-                        padding-left: 12px;
-                        padding-right: 12px;
-                        padding-top: 10px;
-                        spacing: 8px;
-                        Lb { text: Lang.en ? "STORAGE" : "DEPOLAMA"; }
-                        // Name above, detail wrapped below: the middle column is too narrow for
-                        // "499 GB'ın 10 GB'ı boş" next to the drive letter.
-                        Text { text: SysMon.disk-name; color: Theme.txt; font-size: 12.5px; font-weight: 600; }
-                        Text {
-                            text: SysMon.disk-sub;
-                            color: Theme.sub;
-                            font-size: 12px;
-                            wrap: word-wrap;
-                        }
-                        Rectangle {
-                            height: 6px;
-                            border-radius: 3px;
-                            background: Theme.faint;
-                            clip: true;
-                            Rectangle {
-                                x: 0;
-                                width: parent.width * Math.clamp(SysMon.disk-frac, 0, 1);
-                                animate width { duration: Theme.reduce-motion ? 1ms : 600ms; easing: Ease.out; }
-                                border-radius: 3px;
-                                background: SysMon.disk-full ? Theme.err : Theme.accent;
-                            }
-                        }
-                    }
-                }
-            }
-            // .mcard.top: the busiest apps (by CPU or memory, the bar's switch), nine rows.
+        Rectangle {
+            x: 0px;
+            y: 0px;
+            width: 200px;
+            border-radius: Theme.r-card;
+            background: Theme.tile;
+            accessible-role: tab-list;
+            property <length> step: (self.height - 12px) / 4;
             Rectangle {
-                horizontal-stretch: 1.25;
-                border-radius: Theme.r-card;
-                background: Theme.tile;
-                clip: true;
-                VerticalLayout {
-                    alignment: start;
-                    padding: 10px;
-                    padding-left: 12px;
-                    spacing: 0px;
-                    Lb { text: Lang.en ? "TOP APPS" : "EN ÇOK KULLANANLAR"; }
-                    Rectangle { height: 6px; }
-                    if SysMon.rows.length == 0: Text {
-                        text: Lang.en ? "Reading processes…" : "İşlemler okunuyor…";
-                        color: Theme.dim;
-                        font-size: 12px;
+                x: 6px;
+                y: 6px + SysMon.sel * parent.step;
+                animate y { duration: Theme.d-follow; easing: Ease.follow; }
+                width: parent.width - 12px;
+                height: parent.step;
+                border-radius: Theme.r-row;
+                background: Theme.tile-a;
+            }
+            MonTab {
+                at: 0;
+                x: 6px; y: 6px; width: parent.width - 12px; height: parent.step;
+                name: Lang.en ? "Processor" : "İşlemci";
+                value: SysMon.cpu-v;
+                icon: "M8.5 6h7A2.5 2.5 0 0 1 18 8.5v7a2.5 2.5 0 0 1-2.5 2.5h-7A2.5 2.5 0 0 1 6 15.5v-7A2.5 2.5 0 0 1 8.5 6zM10 3v3M14 3v3M10 18v3M14 18v3M3 10h3M3 14h3M18 10h3M18 14h3";
+                Image { width: 56px; height: 26px; image-fit: fill; source: SysMon.cpu-mini; }
+            }
+            MonTab {
+                at: 1;
+                x: 6px; y: 6px + parent.step; width: parent.width - 12px; height: parent.step;
+                name: Lang.en ? "Memory" : "Bellek";
+                value: SysMon.mem-v;
+                icon: "M5 7h14a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2zM8 10.5v3M12 10.5v3M16 10.5v3M7 17v3M17 17v3";
+                Image { width: 56px; height: 26px; image-fit: fill; source: SysMon.mem-mini; }
+            }
+            MonTab {
+                at: 2;
+                x: 6px; y: 6px + 2 * parent.step; width: parent.width - 12px; height: parent.step;
+                name: Lang.en ? "Network" : "Ağ";
+                value: SysMon.down-v;
+                icon: "M8 4v15M4 15l4 4 4-4M16 20V5M12 9l4-4 4 4";
+                Image { width: 56px; height: 26px; image-fit: fill; source: SysMon.down-mini; }
+            }
+            MonTab {
+                at: 3;
+                x: 6px; y: 6px + 3 * parent.step; width: parent.width - 12px; height: parent.step;
+                name: Lang.en ? "Storage" : "Depolama";
+                value: SysMon.drives.length > 0 ? SysMon.drives[0].free : "";
+                icon: "M6 5h12a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3zM7 15h5M16.9 15h0.2";
+                if SysMon.drives.length > 0: FillBar {
+                    y: 10px;
+                    frac: SysMon.drives[0].frac;
+                    tint: SysMon.drives[0].full ? Theme.err : Theme.accent;
+                }
+            }
+        }
+
+        if SysMon.sel < 2: load := MonCard {
+            x: 208px;
+            y: 0px;
+            width: parent.width - self.x;
+            height: 134px;
+            property <bool> m: SysMon.sel == 1;
+            Image {
+                y: 44px;
+                width: parent.width;
+                height: parent.height - self.y;
+                image-fit: fill;
+                source: SysMon.chart;
+            }
+            HorizontalLayout {
+                x: 14px;
+                y: 6px;
+                width: parent.width - 28px;
+                height: 36px;
+                spacing: 10px;
+                Num { text: load.m ? SysMon.mem-v : SysMon.cpu-v; font-size: 26px; }
+                Text { text: load.m ? SysMon.mem-sub : SysMon.cpu-sub; color: Theme.sub; font-size: 12.5px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                Text { text: Lang.en ? "last 40 s" : "son 40 sn"; color: Theme.dim; font-size: 11.5px; vertical-alignment: center; }
+            }
+        }
+        if SysMon.sel < 2: MonCard {
+            x: 208px;
+            y: 142px;
+            width: parent.width - self.x;
+            height: parent.height - self.y;
+            if SysMon.rows.length == 0: Text {
+                text: Lang.en ? "Measuring…" : "Ölçülüyor…";
+                color: Theme.sub;
+                font-size: 12.5px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            for r[i] in SysMon.rows: MonProgram {
+                x: 0px;
+                y: 6px + i * self.height;
+                width: parent.width;
+                height: (parent.height - 12px) / 5;
+                r: r;
+            }
+        }
+
+        if SysMon.sel == 2: MonCard {
+            x: 208px;
+            y: 0px;
+            width: parent.width - self.x;
+            Image {
+                y: 72px;
+                width: parent.width;
+                height: parent.height - self.y;
+                image-fit: fill;
+                source: SysMon.chart;
+            }
+            HorizontalLayout {
+                x: 14px;
+                y: 10px;
+                width: parent.width - 28px;
+                height: 52px;
+                spacing: 26px;
+                for n[i] in [SysMon.down-v, SysMon.up-v]: VerticalLayout {
+                    alignment: center;
+                    accessible-role: groupbox;
+                    accessible-label: (i == 0 ? (Lang.en ? "Download " : "İndirme ") : (Lang.en ? "Upload " : "Yükleme ")) + n;
+                    HorizontalLayout {
+                        spacing: 6px;
+                        // the line's colour in the chart
+                        VerticalLayout {
+                            alignment: center;
+                            Rectangle { width: 8px; height: 8px; border-radius: 4px; background: i == 0 ? Theme.accent : SysMon.teal; }
+                        }
+                        Text { text: i == 0 ? (Lang.en ? "Download" : "İndirme") : (Lang.en ? "Upload" : "Yükleme"); color: Theme.sub; font-size: 12.5px; }
                     }
-                    for r in SysMon.rows: Rectangle {
-                        height: 26px;
-                        accessible-role: list-item;
-                        accessible-label: r.name + (Lang.en ? ", processor " : ", işlemci ") + r.cpu + (Lang.en ? ", memory " : ", bellek ") + r.mem;
-                        Rectangle {
-                            x: 0;
-                            y: 3px;
-                            height: parent.height - 6px;
-                            width: Math.max(4px, parent.width * r.bar);
-                            animate width { duration: Theme.reduce-motion ? 1ms : 600ms; easing: Ease.out; }
-                            border-radius: 6px;
-                            background: Theme.accent.with-alpha(0.22);
-                        }
+                    Num { text: n; font-size: 22px; }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                VerticalLayout {
+                    alignment: center;
+                    Text { text: Lang.en ? "last 40 s" : "son 40 sn"; color: Theme.dim; font-size: 11.5px; horizontal-alignment: right; }
+                    Text { text: SysMon.net-peak; color: Theme.dim; font-size: 11.5px; horizontal-alignment: right; }
+                }
+            }
+        }
+
+        if SysMon.sel == 3: MonCard {
+            x: 208px;
+            y: 0px;
+            width: parent.width - self.x;
+            ds := Scroller {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                content-height: Math.max(self.height, dl.preferred-height);
+                dl := VerticalLayout {
+                    width: ds.width;
+                    height: ds.content-height;
+                    alignment: center;
+                    padding: 16px;
+                    spacing: 22px;
+                    for d in SysMon.drives: VerticalLayout {
+                        spacing: 8px;
+                        accessible-role: groupbox;
+                        accessible-label: d.name + " " + d.free + ", " + d.sub;
                         HorizontalLayout {
-                            padding-left: 8px;
-                            padding-right: 6px;
-                            spacing: 4px;
-                            Text { text: r.name; color: Theme.txt; font-size: 12px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
-                            Num { width: 40px; text: r.cpu; font-size: 12px; align: 1; }
-                            Num { width: 54px; text: r.mem; ink: Theme.sub; font-size: 12px; font-weight: 400; align: 1; }
+                            spacing: 10px;
+                            Text { text: d.name; color: Theme.sub; font-size: 20px; font-weight: 600; vertical-alignment: bottom; }
+                            Num { text: d.free; font-size: 20px; }
+                            Text { text: d.sub; color: Theme.sub; font-size: 12.5px; horizontal-stretch: 1; horizontal-alignment: right; vertical-alignment: center; overflow: elide; }
                         }
+                        FillBar { height: 8px; frac: d.frac; tint: d.full ? Theme.err : Theme.accent; }
                     }
                 }
             }
@@ -4684,6 +5427,7 @@ slint::slint! {
         property <string> glyph: root.icon-of(root.data.id);
         pure function icon-of(id: string) -> string {
             if id == "text" { return "M4 7V4h16v3M9 20h6M12 4v16"; }
+            if id == "clipboard" { return Ic.clip; }
             if id == "launch" { return Ic6.rocket; }
             if id == "shot" { return Ic7.shot; }
             if id == "shelf" { return Ic7.shelf; }
@@ -4945,7 +5689,7 @@ slint::slint! {
             width: box.width;
             height: box.height;
             opacity: box.opacity;
-            big: root.data.design == 2;
+            design: root.data.design;
         }
         // tNotes / tClip (the small size keeps the plain name, as in app.js)
         if root.data.id == "notes" && root.data.design != 0: NotesTileContent {
@@ -5028,62 +5772,6 @@ slint::slint! {
             font-weight: 600;
             horizontal-alignment: center;
             vertical-alignment: center;
-        }
-    }
-
-    // Electron .icon: 28px, radius 8, sub colour; tile-h + txt on hover; scale(.86) when pressed.
-    // `on` tints it like `.dndb.on` (a colour and a faint pill of it).
-    component IconButton inherits Rectangle {
-        in property <string> commands;
-        in property <string> tooltip;
-        in property <length> glyph: 16px;
-        in property <bool> on: false;
-        in property <color> on-color: Theme.txt;
-        out property <bool> hovered: touch.has-hover || keys.has-focus;
-        callback clicked();
-
-        width: 28px;
-        height: 28px;
-        accessible-role: button;
-        accessible-label: root.tooltip;
-        property <float> s: touch.pressed ? 0.86 : 1;
-        animate s { duration: touch.pressed ? Theme.d-press : Theme.d-follow; easing: touch.pressed ? Ease.touch : Ease.follow; }
-
-        Rectangle {
-            width: parent.width * root.s;
-            height: parent.height * root.s;
-            border-radius: Theme.r-ctl;
-            background: root.on ? root.on-color.with-alpha(0.16)
-                : touch.has-hover ? Theme.tile-h : transparent;
-            animate background { duration: Theme.d-touch; easing: Ease.touch; }
-        }
-        Path {
-            width: root.glyph;
-            height: root.glyph;
-            viewbox-width: 24;
-            viewbox-height: 24;
-            commands: root.commands;
-            fill: transparent;
-            stroke: root.on ? root.on-color : touch.has-hover ? Theme.txt : Theme.sub;
-            stroke-width: 1.75px * root.glyph / 16px;
-            stroke-line-cap: round;
-            animate stroke { duration: Theme.d-touch; easing: Ease.touch; }
-        }
-        if keys.has-focus: FocusRing { radius: Theme.r-ctl; w: root.width; h: root.height; }
-        keys := FocusScope {
-            focus-on-click: false;
-            key-pressed(e) => {
-                if e.text == Key.Return || e.text == " " {
-                    root.clicked();
-                    return accept;
-                }
-                reject
-            }
-        }
-        Tipper { width: root.width; height: root.height; text: root.tooltip; on: touch.has-hover || keys.has-focus; pressed: touch.pressed; }
-        touch := TouchArea {
-            mouse-cursor: MouseCursor.pointer;
-            clicked => { root.clicked(); }
         }
     }
 
@@ -5193,6 +5881,16 @@ slint::slint! {
                 acts := HorizontalLayout {
                     padding: 4px;
                     spacing: 2px;
+                    if root.item.code != "": Btn {
+                        height: 28px;
+                        radius: 14px;
+                        primary: true;
+                        icon: root.item.call ? Ic.video : Ic.copy;
+                        icon-size: 12px;
+                        text: root.item.code;
+                        tooltip: root.item.call ? "" : Lang.en ? "Copy the code" : "Kodu kopyala";
+                        clicked => { Notifs.copy-code(root.index); }
+                    }
                     if root.item.open-label != "": Rectangle {
                         width: open-txt.preferred-width + 24px;
                         border-radius: 14px;
@@ -5270,6 +5968,15 @@ slint::slint! {
                                 font-size: 12px;
                                 vertical-alignment: center;
                             }
+                            if c.muted: VerticalLayout {
+                                alignment: center;
+                                Icon {
+                                    width: 12px;
+                                    height: 12px;
+                                    tint: Theme.dim;
+                                    d: "M8.700 3.700A6 6 0 0 1 18 8c0 2.400.35 4.200.85 5.600M17 17H3s3-2 3-9c0-.6.1-1.200.25-1.700M10.300 21a1.940 1.940 0 0 0 3.400 0M2 2l20 20";
+                                }
+                            }
                             Text {
                                 text: c.count;
                                 color: Theme.dim;
@@ -5317,6 +6024,19 @@ slint::slint! {
                                 wrap: word-wrap;
                                 horizontal-stretch: 1;
                             }
+                        }
+                    }
+                    if Notifs.one != "": Rectangle {
+                        height: 38px;
+                        border-radius: Theme.r-card;
+                        background: Theme.tile;
+                        SwitchLine {
+                            x: 12px;
+                            width: parent.width - 24px;
+                            height: parent.height;
+                            text: Lang.en ? "Show " + Notifs.one + " on the island" : Notifs.one + " bildirimleri adada görünsün";
+                            on: !Notifs.one-muted;
+                            toggled => { Notifs.mute(); }
                         }
                     }
                     for r[i] in Notifs.rows: Rectangle {
@@ -5574,73 +6294,116 @@ slint::slint! {
         }
     }
 
-    // .out: a text box that scrolls past 104 px.
-    component OutBox inherits Rectangle {
-        in property <string> text;
-        in property <bool> dim;
-        in property <bool> clickable;
-        callback clicked();
-        height: Math.clamp(t.preferred-height + 24px, 76px, 104px);
-        border-radius: Theme.r-card;
-        background: Theme.tile;
-        clip: true;
-        fl := Scroller {
-            x: 12px;
-            y: 12px;
-            width: parent.width - 24px;
-            height: parent.height - 24px;
-            content-height: t.preferred-height;
-            t := Text {
-                width: fl.width;
-                text: root.text;
-                color: root.dim ? Theme.dim : Theme.txt;
-                font-size: 12.5px;
-                wrap: word-wrap;
-            }
-        }
-        if root.clickable: TouchArea {
-            mouse-cursor: MouseCursor.pointer;
-            clicked => { root.clicked(); }
-        }
-        if root.clickable: FocusScope {
-            focus-on-click: false;
-            key-pressed(e) => {
-                if e.text == Key.Return || e.text == " " {
-                    root.clicked();
-                    return accept;
-                }
-                reject
-            }
+    struct TextBtn { t: string, i: int }
+
+    component TextTools inherits HorizontalLayout {
+        in property <string> name;
+        in property <[TextBtn]> tools;
+        spacing: 8px;
+        height: 30px;
+        alignment: start;
+        Text { width: 66px; text: root.name; color: Theme.sub; font-size: 12.5px; font-weight: 600; vertical-alignment: center; }
+        for t in root.tools: Btn {
+            height: 30px;
+            radius: 15px;
+            weight: 500;
+            enabled: TextTool.has;
+            text: t.t;
+            clicked => { TextTool.run(t.i); }
         }
     }
 
-    // vText: the last copied text, eight transforms, the result (click copies it).
+    // vText: a field to write or paste in (the copied text is there already), and its tools.
     component TextPage inherits Rectangle {
-        property <[string]> names: Lang.en
-            ? ["UPPERCASE", "lowercase", "Title Case", "Trim lines", "Sort lines", "Reverse", "Remove duplicates", "Count"]
-            : ["BÜYÜK HARF", "küçük harf", "Baş Harfler", "Satırları kırp",
-            "Satırları sırala", "Ters çevir", "Tekrarları sil", "Say"];
-        VerticalLayout {
-            spacing: 10px;
-            alignment: start;
-            OutBox { text: TextTool.has-src ? TextTool.src : (Lang.en ? "Copy some text first." : "Önce bir metin kopyala."); }
-            Rectangle {
-                height: 2 * 34px + 8px;
-                for n[i] in root.names: Btn {
-                    x: Math.mod(i, 4) * (self.width + 8px);
-                    y: Math.floor(i / 4) * 42px;
-                    width: (parent.width - 3 * 8px) / 4;
-                    radius: 9px;
-                    weight: 500;
-                    text: n;
-                    clicked => { TextTool.run(i); }
+        property <int> load: TextTool.load;
+        changed load => { ed.text = TextTool.text; }
+        Rectangle {
+            y: 0;
+            width: parent.width;
+            height: parent.height - 3 * 38px;
+            border-radius: Theme.r-card;
+            background: Theme.tile;
+            border-width: ed.has-focus ? 1.5px : 0px;
+            border-color: Theme.accent.with-alpha(0.6);
+            TouchArea {
+                mouse-cursor: MouseCursor.text;
+                clicked => { ed.focus(); }
+            }
+            fl := Scroller {
+                x: 14px;
+                y: 12px;
+                width: parent.width - 24px;
+                height: parent.height - 12px - 34px;
+                content-height: Math.max(self.height, ed.preferred-height);
+                if ed.text == "" && ed.preedit-text == "": Text {
+                    y: 0;
+                    width: parent.width;
+                    text: Lang.en ? "Write or paste a text here…" : "Metni buraya yaz ya da yapıştır…";
+                    color: Theme.dim;
+                    font-size: 13.5px;
+                }
+                ed := TextInput {
+                    width: parent.width - 8px;
+                    height: Math.max(fl.height, self.preferred-height);
+                    single-line: false;
+                    wrap: word-wrap;
+                    color: Theme.txt;
+                    font-size: 13.5px;
+                    accessible-label: Lang.en ? "Text" : "Metin";
+                    selection-background-color: Theme.accent.with-alpha(0.4);
+                    selection-foreground-color: Theme.txt;
+                    init => { self.text = TextTool.text; }
+                    changed has-focus => { Keyb.typing(self.has-focus); }
+                    edited => { TextTool.edited(self.text); }
+                    cursor-position-changed(p) => {
+                        if p.y + fl.content-y < 0 {
+                            fl.content-y = -p.y;
+                        } else if p.y + 22px + fl.content-y > fl.height {
+                            fl.content-y = Math.min(0px, fl.height - p.y - 22px);
+                        }
+                    }
                 }
             }
-            OutBox {
-                text: TextTool.ok ? TextTool.out : (Lang.en ? "The result shows here. Click to copy it." : "Sonuç burada görünür. Kopyalamak için tıkla.");
-                dim: !TextTool.ok;
-                clickable: TextTool.ok;
-                clicked => { TextTool.copy(); }
+            HorizontalLayout {
+                x: 14px;
+                y: parent.height - 32px;
+                width: parent.width - 20px;
+                height: 28px;
+                Text {
+                    horizontal-stretch: 1;
+                    text: TextTool.count;
+                    color: Theme.sub;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                }
+                if TextTool.undo: IconButton {
+                    commands: "M9 14l-5-5 5-5M4 9h10a6 6 0 0 1 0 12h-2";
+                    glyph: 15px;
+                    tooltip: Lang.en ? "Undo" : "Geri al";
+                    clicked => { TextTool.back(); }
+                }
+            }
+        }
+        VerticalLayout {
+            x: 4px;
+            y: parent.height - 3 * 38px + 8px;
+            width: parent.width - 4px;
+            spacing: 8px;
+            alignment: start;
+            TextTools {
+                name: Lang.en ? "Letters" : "Harfler";
+                tools: Lang.en ? [{ t: "UPPER", i: 0 }, { t: "lower", i: 1 }, { t: "Title Case", i: 2 }, { t: "Sentence case", i: 3 }]
+                    : [{ t: "BÜYÜK", i: 0 }, { t: "küçük", i: 1 }, { t: "Başlık Düzeni", i: 2 }, { t: "Cümle düzeni", i: 3 }];
+            }
+            TextTools {
+                name: Lang.en ? "Clean up" : "Temizle";
+                tools: Lang.en ? [{ t: "Fix spaces", i: 4 }, { t: "Remove blank lines", i: 5 }, { t: "Remove duplicates", i: 6 }]
+                    : [{ t: "Boşlukları düzelt", i: 4 }, { t: "Boş satırları sil", i: 5 }, { t: "Tekrarları sil", i: 6 }];
+            }
+            TextTools {
+                name: Lang.en ? "Lines" : "Satırlar";
+                tools: Lang.en ? [{ t: "Sort A to Z", i: 7 }, { t: "Make one line", i: 8 }, { t: "Number them", i: 9 }]
+                    : [{ t: "A’dan Z’ye sırala", i: 7 }, { t: "Tek satır yap", i: 8 }, { t: "Numaralandır", i: 9 }];
             }
         }
     }
@@ -6011,446 +6774,51 @@ slint::slint! {
         }
     }
 
-    // vQr: preview on the left, text and options on the right.
-    component QrPage inherits Rectangle {
-        // setTimeout(() => txt.focus(), 300)
-        property <bool> arm: true;
-        Timer {
-            interval: 300ms;
-            running: root.arm;
-            triggered => {
-                root.arm = false;
-                txt.focus-in();
-            }
-        }
-        HorizontalLayout {
-            spacing: 14px;
-            Rectangle {
-                width: 290px;
-                border-radius: Theme.r-card;
-                background: Theme.well;
-                border-width: Theme.hair;
-                border-color: Theme.panel-line;
-                clip: true;
-                // the code fits 286 x 300 inside 22px of padding, keeping its proportions (and,
-                // in the compact layout, inside the page's height)
-                if Qr.state == 1: Rectangle {
-                    property <length> w: Math.min(286px, 300px / Qr.aspect, parent.width - 44px,
-                        (parent.height - 28px) / Qr.aspect);
-                    width: self.w;
-                    height: self.w * Qr.aspect;
-                    x: (parent.width - self.width) / 2;
-                    y: (parent.height - self.height) / 2;
-                    border-radius: Qr.clear ? 0px : self.width * 1.6 / 33;
-                    drop-shadow-offset-y: Qr.clear ? 0px : 10px;
-                    drop-shadow-blur: Qr.clear ? 0px : 24px;
-                    drop-shadow-color: Qr.clear ? transparent : #00000059;
-                    background: Qr.clear ? transparent : #00000001;
-                    Image {
-                        width: parent.width;
-                        height: parent.height;
-                        source: Qr.img;
-                        image-fit: contain;
-                    }
-                }
-                if Qr.state != 1: VerticalLayout {
-                    alignment: center;
-                    spacing: 10px;
-                    HorizontalLayout {
-                        alignment: center;
-                        Icon {
-                            width: Qr.state == 2 ? 22px : 26px;
-                            height: self.width;
-                            d: Qr.state == 2 ? Ic.x : Ic.qr;
-                            tint: Theme.dim;
-                        }
-                    }
-                    Text {
-                        text: Qr.state == 2 ? (Lang.en ? "The text is too long for a QR code" : "Metin bir QR kod için çok uzun") : (Lang.en ? "Paste a link to begin" : "Başlamak için bir bağlantı yapıştır");
-                        color: Theme.sub;
-                        font-size: 12.5px;
-                        horizontal-alignment: center;
-                    }
-                }
-            }
-            VerticalLayout {
-                spacing: 6px;
-                HorizontalLayout {
-                    spacing: 6px;
-                    txt := Field {
-                        height: 36px;
-                        radius: Theme.r-field;
-                        placeholder: Lang.en ? "Paste a link or type any text" : "Bir bağlantı yapıştır veya herhangi bir metin yaz";
-                        init => { self.text = Qr.text; }
-                        edited(t) => { Qr.text-edited(t); }
-                    }
-                    VerticalLayout {
-                        alignment: center;
-                        IconButton {
-                            commands: Ic.clip;
-                            tooltip: Lang.en ? "Paste from the clipboard" : "Panodan yapıştır";
-                            clicked => { txt.text = Qr.paste(); }
-                        }
-                    }
-                }
-                // Compact layout: the options scroll between the text field and the buttons, so
-                // the buttons stay in view on a 360 px panel.
-                sc := Scroller {
-                    vertical-stretch: 1;
-                    marked: true;
-                    content-height: opts.preferred-height;
-                    opts := VerticalLayout {
-                        // room for the mark
-                        x: 0;
-                        width: parent.width - 10px;
-                        spacing: 6px;
-                        alignment: start;
-                        Lb { text: Lang.en ? "STYLE" : "STİL"; opacity: sc.soft(self.y, self.height); }
-                        QrChips {
-                            opacity: sc.soft(self.y, self.height);
-                            key: "style";
-                            cur: Qr.style;
-                            list: [{ v: "dots", l: Lang.en ? "Dots" : "Nokta" }, { v: "liquid", l: Lang.en ? "Liquid" : "Akışkan" }, { v: "lines", l: Lang.en ? "Lines" : "Çizgi" },
-                                { v: "rounded", l: Lang.en ? "Round" : "Yuvarlak" }, { v: "square", l: Lang.en ? "Square" : "Kare" }];
-                        }
-                        Rectangle { height: 0px; }
-                        Lb { text: Lang.en ? "CORNERS" : "KÖŞELER"; opacity: sc.soft(self.y, self.height); }
-                        QrChips {
-                            opacity: sc.soft(self.y, self.height);
-                            key: "corners";
-                            cur: Qr.corners;
-                            list: [{ v: "round", l: Lang.en ? "Round" : "Yuvarlak" }, { v: "circle", l: Lang.en ? "Circle" : "Daire" }, { v: "leaf", l: Lang.en ? "Leaf" : "Yaprak" },
-                                { v: "square", l: Lang.en ? "Square" : "Kare" }];
-                        }
-                        Rectangle { height: 0px; }
-                        Lb { text: Lang.en ? "COLOUR" : "RENK"; opacity: sc.soft(self.y, self.height); }
-                        HorizontalLayout {
-                            padding-left: 10px;
-                            padding-right: 10px;
-                            padding-top: 6px;
-                            padding-bottom: 6px;
-                            alignment: space-between;
-                            QrColor { value: "#111111"; fill: #111111; name: Lang.en ? "Black" : "Siyah"; on: Qr.color == self.value; clicked => { Qr.set("color", self.value); } }
-                            QrColor { value: "#e8710a"; fill: #e8710a; name: Lang.en ? "Orange" : "Turuncu"; on: Qr.color == self.value; clicked => { Qr.set("color", self.value); } }
-                            QrColor { value: "#a11cbf"; fill: #a11cbf; name: Lang.en ? "Purple" : "Mor"; on: Qr.color == self.value; clicked => { Qr.set("color", self.value); } }
-                            QrColor { value: "#1e88e5"; fill: rgb(30, 136, 229); name: Lang.en ? "Blue" : "Mavi"; on: Qr.color == self.value; clicked => { Qr.set("color", self.value); } }
-                            QrColor { value: "#0f9d58"; fill: #0f9d58; name: Lang.en ? "Green" : "Yeşil"; on: Qr.color == self.value; clicked => { Qr.set("color", self.value); } }
-                            QrColor { value: "grad"; fill: @linear-gradient(135deg, #e2620c 0%, #c41e3a 100%); name: Lang.en ? "Sunset" : "Gün batımı"; on: Qr.color == self.value; clicked => { Qr.set("color", self.value); } }
-                        }
-                        Rectangle { height: 0px; }
-                        Lb { text: Lang.en ? "BACKGROUND" : "ARKA PLAN"; opacity: sc.soft(self.y, self.height); }
-                        QrChips {
-                            opacity: sc.soft(self.y, self.height);
-                            key: "bg";
-                            cur: Qr.bg;
-                            list: [{ v: "white", l: Lang.en ? "White" : "Beyaz" }, { v: "cream", l: Lang.en ? "Cream" : "Krem" }, { v: "night", l: Lang.en ? "Night" : "Gece" },
-                                { v: "clear", l: Lang.en ? "Clear" : "Şeffaf" }];
-                        }
-                        Rectangle { height: 0px; }
-                        Lb { text: Lang.en ? "LABEL" : "ETİKET"; opacity: sc.soft(self.y, self.height); }
-                        Field {
-                            opacity: sc.soft(self.y, self.height);
-                            height: 32px;
-                            placeholder: Lang.en ? "Label, such as Scan to visit" : "Etiket, ör. Ziyaret için okut";
-                            init => { self.text = Qr.label; }
-                            edited(t) => { self.text = Qr.label-edited(t); }
-                        }
-                    }
-                }
-                // .qact
-                HorizontalLayout {
-                    spacing: 8px;
-                    Btn { height: 36px; horizontal-stretch: 1; primary: true; icon: Ic.copy; text: Lang.en ? "Copy" : "Kopyala"; enabled: Qr.state == 1; clicked => { Qr.copy(); } }
-                    Btn { height: 36px; horizontal-stretch: 1; icon: Ic.down; text: "PNG"; enabled: Qr.state == 1; clicked => { Qr.save-png(); } }
-                    Btn {
-                        height: 36px;
-                        horizontal-stretch: 1;
-                        icon: Ic.down;
-                        text: "SVG";
-                        enabled: Qr.state == 1;
-                        clicked => { Qr.save-svg(); }
-                    }
-                }
-            }
-        }
+    // A colour of the code.
+    component QrSpot inherits VerticalLayout {
+        in property <string> value;
+        in property <string> name;
+        in property <brush> fill;
+        alignment: center;
+        QrColor { fill: root.fill; name: root.name; on: Qr.color == root.value; clicked => { Qr.set("color", root.value); } }
     }
 
-    // vWeather: now on the left, place search + six days on the right.
-    component WeatherPage inherits Rectangle {
-        if Wx.state != 2: VerticalLayout {
-            alignment: center;
-            spacing: 6px;
-            HorizontalLayout {
-                alignment: center;
-                Image { width: 40px; height: 40px; source: Wx.icon; }
-            }
-            Text {
-                text: Wx.state == 1 ? Wx.msg : (Lang.en ? "Loading…" : "Yükleniyor…");
-                color: Theme.dim;
-                font-size: 12px;
-                horizontal-alignment: center;
-            }
-        }
-        if Wx.state == 2: HorizontalLayout {
-            spacing: 12px;
-            // .wxnow
-            Rectangle {
-                width: 220px;
-                border-radius: Theme.r-card;
-                background: Theme.tile;
-                VerticalLayout {
-                    alignment: center;
-                    padding: 14px;
-                    HorizontalLayout {
-                        alignment: center;
-                        Image { width: 76px; height: 76px; source: Wx.icon; }
-                    }
-                    Text {
-                        height: 56px;
-                        text: Wx.temp;
-                        color: Theme.txt;
-                        font-size: 52px;
-                        font-weight: 600;
-                        letter-spacing: -1.5px;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                    }
-                    Text {
-                        text: Wx.cond;
-                        color: Theme.sub;
-                        font-size: 13.5px;
-                        horizontal-alignment: center;
-                    }
-                    VerticalLayout {
-                        padding-top: 14px;
-                        spacing: 3px;
-                        Text { text: Wx.feels; color: Theme.dim; font-size: 12px; horizontal-alignment: center; }
-                        Text { text: Wx.hum; color: Theme.dim; font-size: 12px; horizontal-alignment: center; }
-                        Text { text: Wx.wind; color: Theme.dim; font-size: 12px; horizontal-alignment: center; }
-                    }
-                }
-            }
-            // .wxside
-            Rectangle {
-                horizontal-stretch: 1;
-                VerticalLayout {
-                    spacing: 8px;
-                    HorizontalLayout {
-                        height: 34px;
-                        spacing: 6px;
-                        VerticalLayout {
-                            alignment: center;
-                            Icon { width: 13px; height: 13px; d: Ic.loc; tint: Theme.ink; }
-                        }
-                        // .field
-                        Rectangle {
-                            horizontal-stretch: 1;
-                            border-radius: 8px;
-                            background: Theme.well;
-                            border-width: q.focused ? 1.5px : Theme.hair;
-                            border-color: q.focused ? Theme.accent : Theme.panel-line;
-                            animate border-color { duration: Theme.d-touch; easing: Ease.touch; }
-                            TouchArea {
-                                mouse-cursor: MouseCursor.text;
-                                clicked => { q.focus-in(); }
-                            }
-                            q := Input {
-                                x: 12px;
-                                width: parent.width - 24px;
-                                height: parent.height;
-                                placeholder: Wx.hint;
-                                edited(t) => { Wx.query(t); }
-                                // Enter takes the first result.
-                                accepted => {
-                                    if Wx.res == 1 && Wx.places.length > 0 {
-                                        Wx.pick(0);
-                                        self.text = "";
-                                    }
-                                }
-                                // Esc empties the search (and goes back only when it is empty).
-                                key(e) => {
-                                    if e.text == Key.Escape && self.text != "" {
-                                        self.text = "";
-                                        Wx.query("");
-                                        return accept;
-                                    }
-                                    reject
-                                }
-                            }
-                        }
-                        VerticalLayout {
-                            alignment: center;
-                            IconButton {
-                                commands: Ic.refresh;
-                                glyph: 14px;
-                                tooltip: Lang.en ? "Find my location" : "Konumu otomatik bul";
-                                clicked => { Wx.auto(); }
-                            }
-                        }
-                    }
-                    // .wxdays
-                    Rectangle {
-                        vertical-stretch: 1;
-                        border-radius: Theme.r-card;
-                        background: Theme.tile;
-                        VerticalLayout {
-                            padding-left: 12px;
-                            padding-right: 12px;
-                            padding-top: 6px;
-                            padding-bottom: 6px;
-                            alignment: space-around;
-                            for d in Wx.days: HorizontalLayout {
-                                height: 26px;
-                                spacing: 8px;
-                                Text {
-                                    width: 52px;
-                                    text: d.name;
-                                    color: Theme.txt;
-                                    font-size: 13px;
-                                    font-weight: 600;
-                                    vertical-alignment: center;
-                                }
-                                VerticalLayout {
-                                    width: 26px;
-                                    alignment: center;
-                                    Image { width: 22px; height: 22px; source: d.icon; }
-                                }
-                                Text {
-                                    width: 34px;
-                                    text: d.rain;
-                                    color: #4aa3ff;
-                                    font-size: 11.5px;
-                                    vertical-alignment: center;
-                                }
-                                Text {
-                                    width: 34px;
-                                    text: d.lo;
-                                    color: Theme.dim;
-                                    font-size: 13px;
-                                    horizontal-alignment: right;
-                                    vertical-alignment: center;
-                                }
-                                // .wxbar: the day's range on the week's scale
-                                Rectangle {
-                                    horizontal-stretch: 1;
-                                    Rectangle {
-                                        y: (parent.height - 5px) / 2;
-                                        height: 5px;
-                                        border-radius: 3px;
-                                        background: Theme.faint;
-                                        Rectangle {
-                                            x: parent.width * d.a;
-                                            width: Math.max(0px, parent.width * (1 - d.a - d.b));
-                                            border-radius: 3px;
-                                            background: @linear-gradient(90deg, #4aa3ff 0%, #ffc53d 50%, #ff7a45 100%);
-                                        }
-                                    }
-                                }
-                                Text {
-                                    width: 34px;
-                                    text: d.hi;
-                                    color: Theme.txt;
-                                    font-size: 13px;
-                                    vertical-alignment: center;
-                                }
-                            }
-                        }
-                    }
-                }
-                // .wxres: search results over the days
-                if Wx.res != 0: Rectangle {
-                    x: 22px;
-                    y: 38px;
-                    width: parent.width - 22px - 36px;
-                    height: list.preferred-height;
-                    border-radius: Theme.r-menu;
-                    background: Theme.panel-2;
-                    border-width: Theme.hair;
-                    border-color: Theme.faint;
-                    drop-shadow-offset-y: 6px;
-                    drop-shadow-blur: 16px;
-                    drop-shadow-color: #00000059;
-                    // The days under it must not get the clicks.
-                    TouchArea { }
-                    hl := Glide { border-radius: Theme.r-field; }
-                    list := VerticalLayout {
-                        padding: 4px;
-                        for p[i] in Wx.places: Rectangle {
-                            accessible-role: button;
-                            accessible-label: p.name + ", " + p.sub;
-                            VerticalLayout {
-                                padding-left: 10px;
-                                padding-right: 10px;
-                                padding-top: 7px;
-                                padding-bottom: 7px;
-                                spacing: 1px;
-                                Text { text: p.name; color: Theme.txt; font-weight: 600; overflow: elide; }
-                                Text { text: p.sub; color: Theme.sub; font-size: 11.5px; overflow: elide; }
-                            }
-                            pt := TouchArea {
-                                changed has-hover => { hl.hover(i, self.has-hover, parent.x, parent.y, parent.width, parent.height); }
-                                mouse-cursor: MouseCursor.pointer;
-                                clicked => {
-                                    q.text = "";
-                                    Wx.pick(i);
-                                }
-                            }
-                        }
-                        if Wx.res >= 2: VerticalLayout {
-                            padding-left: 10px;
-                            padding-right: 10px;
-                            padding-top: 8px;
-                            padding-bottom: 8px;
-                            Text {
-                                text: Wx.res == 2 ? (Lang.en ? "Not found" : "Bulunamadı") : (Lang.en ? "The search failed" : "Arama yapılamadı");
-                                color: Theme.dim;
-                                font-size: 12px;
-                            }
-                        }
-                    }
-                }
-            }
-        }
+    component QrLook inherits VerticalLayout {
+        in property <string> name;
+        spacing: 5px;
+        Text { text: root.name; color: Theme.sub; font-size: 12px; font-weight: 600; }
+        @children
     }
 
-    // .fxpop button: "1 USD" on the left, the price on the right.
-    component FxPopBtn inherits Rectangle {
-        in property <FxPop> item;
+    component QrRule inherits Rectangle {
+        height: Theme.hair;
+        Rectangle { x: 14px; width: parent.width - 28px; background: Theme.faint; }
+    }
+
+    // What the code is to hold: a link, a Wi-Fi network, a contact, any text.
+    component QrKind inherits Rectangle {
+        in property <string> d;
+        in property <string> text;
+        in property <bool> on;
         callback clicked();
-        accessible-role: button;
-        accessible-label: root.item.label + " = " + root.item.value;
-        property <float> s: touch.pressed ? 0.95 : 1;
-        animate s { duration: touch.pressed ? Theme.d-press : Theme.d-follow; easing: touch.pressed ? Ease.touch : Ease.follow; }
-        Rectangle {
-            x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2;
-            width: parent.width * root.s;
-            height: parent.height * root.s;
-            border-radius: 11px;
-            background: touch.has-hover ? Theme.tile-h : Theme.tile;
-            animate background { duration: Theme.d-touch; easing: Ease.touch; }
-            HorizontalLayout {
-                padding-left: 10px;
-                padding-right: 10px;
-                Text {
-                    text: root.item.label;
-                    color: Theme.dim;
-                    font-size: 11px;
-                    vertical-alignment: center;
-                }
-                Text {
-                    horizontal-stretch: 1;
-                    text: root.item.value;
-                    color: Theme.txt;
-                    font-size: 12.5px;
-                    font-weight: 600;
-                    horizontal-alignment: right;
-                    vertical-alignment: center;
-                    overflow: elide;
-                }
-            }
+        border-radius: Theme.r-row;
+        background: root.on ? Theme.key-h : touch.has-hover ? Theme.tile-h : Theme.tile;
+        animate background { duration: Theme.d-touch; easing: Ease.touch; }
+        accessible-role: tab;
+        accessible-label: root.text;
+        accessible-item-selected: root.on;
+        accessible-action-default => { root.clicked(); }
+        Icon { y: 11px; width: 17px; height: 17px; d: root.d; tint: root.on ? Theme.txt : Theme.sub; }
+        Text {
+            y: 33px;
+            width: parent.width;
+            text: root.text;
+            color: root.on ? Theme.txt : Theme.sub;
+            font-size: 12px;
+            font-weight: root.on ? 600 : 400;
+            horizontal-alignment: center;
         }
-        if keys.has-focus: FocusRing { radius: 11px; w: root.width; h: root.height; }
+        if keys.has-focus: FocusRing { radius: Theme.r-row; w: root.width; h: root.height; }
         keys := FocusScope {
             focus-on-click: false;
             key-pressed(e) => {
@@ -6467,10 +6835,838 @@ slint::slint! {
         }
     }
 
-    // vFx: "100 usd to try" -> the converted amount; popular pairs below.
+    // One named line of the card: "Ağ adı", "Parola", "Telefon".
+    component QrLine inherits Rectangle {
+        in property <string> label;
+        in property <string> hint;
+        in property <int> i;
+        // a password: dots until the eye is clicked
+        in property <bool> secret;
+        in property <bool> first;
+        in property <bool> ready;
+        property <bool> shown;
+        changed ready => { if self.ready && self.first { inp.focus(); } }
+        height: 44px;
+        TouchArea {
+            mouse-cursor: MouseCursor.text;
+            clicked => { inp.focus(); }
+        }
+        // 3px off the edges: a repaint of these must not reach the pixel row of the line between
+        // two rows, which would not be drawn again.
+        Text { x: 14px; y: 3px; height: parent.height - 6px; text: root.label; color: inp.has-focus ? Theme.ink : Theme.sub; font-size: 13px; vertical-alignment: center; }
+        Rectangle {
+            x: 92px;
+            y: 3px;
+            width: parent.width - self.x - (root.secret ? 40px : 14px);
+            height: parent.height - 6px;
+            clip: true;
+            if inp.text == "" && inp.preedit-text == "": Text {
+                width: parent.width;
+                height: parent.height;
+                text: root.hint;
+                color: Theme.dim;
+                font-size: 13px;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+            }
+            inp := TextInput {
+                property <length> scroll: 0;
+                x: Math.min(0px, Math.max(self.scroll, parent.width - self.width));
+                width: Math.max(parent.width, self.preferred-width + 2px);
+                height: parent.height;
+                color: Theme.txt;
+                font-size: 13px;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+                input-type: root.secret && !root.shown ? InputType.password : InputType.text;
+                selection-background-color: Theme.accent.with-alpha(0.4);
+                selection-foreground-color: Theme.txt;
+                accessible-label: root.label;
+                init => {
+                    self.text = Qr.fields[root.i];
+                    if root.ready && root.first { self.focus(); }
+                }
+                edited => { Qr.field-edited(root.i, self.text); }
+                changed has-focus => { Keyb.typing(self.has-focus); }
+                cursor-position-changed(p) => {
+                    if p.x + self.scroll < 0 {
+                        self.scroll = -p.x;
+                    } else if p.x + self.scroll > parent.width - 2px {
+                        self.scroll = parent.width - 2px - p.x;
+                    }
+                }
+            }
+        }
+        if root.secret: IconButton {
+            x: parent.width - 36px;
+            y: 8px;
+            width: 28px;
+            height: 28px;
+            commands: root.shown ? "M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8zM15 12a3 3 0 1 1-6 0a3 3 0 1 1 6 0" : "M17.9 17.9A10 10 0 0 1 12 20C5 20 1 12 1 12a18 18 0 0 1 5-5.9M9.9 4.2A9 9 0 0 1 12 4c7 0 11 8 11 8a18 18 0 0 1-2.2 3.2M1 1l22 22";
+            glyph: 15px;
+            tooltip: root.shown ? (Lang.en ? "Hide the password" : "Parolayı gizle") : (Lang.en ? "Show the password" : "Parolayı göster");
+            clicked => { root.shown = !root.shown; }
+        }
+    }
+
+    // The whole card as one field, for a link or a text.
+    component QrArea inherits Rectangle {
+        in property <string> hint;
+        in property <int> i;
+        in property <bool> ready;
+        property <int> load: Qr.load;
+        changed load => { ed.text = Qr.fields[root.i]; }
+        changed ready => { if self.ready { ed.focus(); } }
+        TouchArea {
+            mouse-cursor: MouseCursor.text;
+            clicked => { ed.focus(); }
+        }
+        fl := Scroller {
+            x: 14px;
+            y: 12px;
+            width: parent.width - 20px;
+            height: parent.height - 12px - 40px;
+            content-height: Math.max(self.height, ed.preferred-height);
+            if ed.text == "" && ed.preedit-text == "": Text {
+                y: 0;
+                width: parent.width - 8px;
+                text: root.hint;
+                color: Theme.dim;
+                font-size: 13px;
+                wrap: word-wrap;
+            }
+            ed := TextInput {
+                width: parent.width - 8px;
+                height: Math.max(fl.height, self.preferred-height);
+                single-line: false;
+                wrap: char-wrap;
+                color: Theme.txt;
+                font-size: 13px;
+                accessible-label: root.hint;
+                selection-background-color: Theme.accent.with-alpha(0.4);
+                selection-foreground-color: Theme.txt;
+                init => {
+                    self.text = Qr.fields[root.i];
+                    if root.ready { self.focus(); }
+                }
+                changed has-focus => { Keyb.typing(self.has-focus); }
+                edited => { Qr.field-edited(root.i, self.text); }
+                cursor-position-changed(p) => {
+                    if p.y + fl.content-y < 0 {
+                        fl.content-y = -p.y;
+                    } else if p.y + 20px + fl.content-y > fl.height {
+                        fl.content-y = Math.min(0px, fl.height - p.y - 20px);
+                    }
+                }
+            }
+        }
+        Btn {
+            x: 8px;
+            y: parent.height - 36px;
+            width: self.preferred-width;
+            height: 28px;
+            radius: 14px;
+            weight: 500;
+            icon: Ic.clip;
+            icon-size: 13px;
+            text: Lang.en ? "Paste" : "Yapıştır";
+            clicked => { Qr.paste(); }
+        }
+    }
+
+    // vQr: what to share and how it looks on the left, the code on the right.
+    component QrPage inherits Rectangle {
+        property <bool> ready;
+        // The looks take the place of the fields.
+        property <bool> looks;
+        property <length> side: 296px;
+        property <length> left: root.width - root.side - 14px;
+        // setTimeout(() => txt.focus(), 300)
+        Timer {
+            interval: 300ms;
+            running: !root.ready;
+            triggered => { root.ready = true; }
+        }
+        if !root.looks: HorizontalLayout {
+            x: 0;
+            y: 0;
+            width: root.left;
+            height: 58px;
+            spacing: 8px;
+            QrKind { horizontal-stretch: 1; d: RemIc.link; text: Lang.en ? "Link" : "Bağlantı"; on: Qr.kind == 0; clicked => { Qr.choose(0); } }
+            QrKind { horizontal-stretch: 1; d: "M5 12.55a11 11 0 0 1 14.08 0M1.42 9a16 16 0 0 1 21.16 0M8.53 16.11a6 6 0 0 1 6.95 0M12 20h.01"; text: "Wi-Fi"; on: Qr.kind == 1; clicked => { Qr.choose(1); } }
+            QrKind { horizontal-stretch: 1; d: "M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M16 7a4 4 0 1 1-8 0a4 4 0 1 1 8 0"; text: Lang.en ? "Contact" : "Kişi"; on: Qr.kind == 2; clicked => { Qr.choose(2); } }
+            QrKind { horizontal-stretch: 1; d: "M5 7V5h14v2M9 19h6M12 5v14"; text: Lang.en ? "Text" : "Metin"; on: Qr.kind == 3; clicked => { Qr.choose(3); } }
+        }
+        if !root.looks: Rectangle {
+            x: 0;
+            y: 66px;
+            width: root.left;
+            height: parent.height - 66px - 86px;
+            border-radius: Theme.r-card;
+            background: Theme.tile;
+            if Qr.kind == 0: QrArea { i: 0; ready: root.ready; hint: Lang.en ? "Paste or type a link" : "Bir bağlantı yapıştır ya da yaz"; }
+            if Qr.kind == 3: QrArea { i: 6; ready: root.ready; hint: Lang.en ? "Any text" : "Herhangi bir metin"; }
+            if Qr.kind == 1: VerticalLayout {
+                alignment: start;
+                QrLine { i: 1; first: true; ready: root.ready; label: Lang.en ? "Network" : "Ağ adı"; }
+                QrRule {}
+                QrLine { i: 2; secret: true; ready: root.ready; label: Lang.en ? "Password" : "Parola"; hint: Lang.en ? "none" : "yoksa boş bırak"; }
+                QrRule {}
+                Text {
+                    x: 14px;
+                    height: 50px;
+                    width: root.left - 28px;
+                    text: Lang.en ? "Whoever scans it with the phone's camera joins without typing the password." : "Telefonun kamerasıyla okutan, parolayı yazmadan bağlanır.";
+                    color: Theme.sub;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                    vertical-alignment: center;
+                }
+            }
+            if Qr.kind == 2: VerticalLayout {
+                alignment: start;
+                QrLine { i: 3; first: true; ready: root.ready; label: Lang.en ? "Name" : "Ad soyad"; }
+                QrRule {}
+                QrLine { i: 4; ready: root.ready; label: Lang.en ? "Phone" : "Telefon"; }
+                QrRule {}
+                QrLine { i: 5; ready: root.ready; label: Lang.en ? "Email" : "E-posta"; }
+            }
+        }
+        if root.looks: VerticalLayout {
+            x: 0;
+            y: 0;
+            width: root.left;
+            height: parent.height - 86px;
+            alignment: space-between;
+            QrLook { name: Lang.en ? "Pattern" : "Desen"; QrChips { key: "style"; cur: Qr.style;
+                list: [{ v: "dots", l: Lang.en ? "Dots" : "Nokta" }, { v: "liquid", l: Lang.en ? "Liquid" : "Akışkan" }, { v: "lines", l: Lang.en ? "Lines" : "Çizgi" },
+                    { v: "rounded", l: Lang.en ? "Round" : "Yuvarlak" }, { v: "square", l: Lang.en ? "Square" : "Kare" }]; } }
+            QrLook { name: Lang.en ? "Corners" : "Köşeler"; QrChips { key: "corners"; cur: Qr.corners;
+                list: [{ v: "round", l: Lang.en ? "Round" : "Yuvarlak" }, { v: "circle", l: Lang.en ? "Circle" : "Daire" }, { v: "leaf", l: Lang.en ? "Leaf" : "Yaprak" },
+                    { v: "square", l: Lang.en ? "Square" : "Kare" }]; } }
+            QrLook { name: Lang.en ? "Background" : "Arka plan"; QrChips { key: "bg"; cur: Qr.bg;
+                list: [{ v: "white", l: Lang.en ? "White" : "Beyaz" }, { v: "cream", l: Lang.en ? "Cream" : "Krem" }, { v: "night", l: Lang.en ? "Night" : "Gece" },
+                    { v: "clear", l: Lang.en ? "Clear" : "Şeffaf" }]; } }
+            QrLook { name: Lang.en ? "Label" : "Alt yazı"; Field {
+                height: 30px;
+                placeholder: Lang.en ? "such as Scan to visit" : "ör. Ziyaret için okut";
+                init => { self.text = Qr.label; }
+                edited(t) => { self.text = Qr.label-edited(t); }
+            } }
+        }
+        HorizontalLayout {
+            x: 4px;
+            y: root.height - 78px;
+            width: root.left - 4px;
+            height: 34px;
+            spacing: 15px;
+            QrSpot { value: "#111111"; fill: #111111; name: Lang.en ? "Black" : "Siyah"; }
+            QrSpot { value: "#e8710a"; fill: #e8710a; name: Lang.en ? "Orange" : "Turuncu"; }
+            QrSpot { value: "#a11cbf"; fill: #a11cbf; name: Lang.en ? "Purple" : "Mor"; }
+            QrSpot { value: "#1e88e5"; fill: rgb(30, 136, 229); name: Lang.en ? "Blue" : "Mavi"; }
+            QrSpot { value: "#0f9d58"; fill: #0f9d58; name: Lang.en ? "Green" : "Yeşil"; }
+            QrSpot { value: "grad"; fill: @linear-gradient(135deg, #e2620c 0%, #c41e3a 100%); name: Lang.en ? "Sunset" : "Gün batımı"; }
+            Rectangle { horizontal-stretch: 1; }
+            VerticalLayout {
+                alignment: center;
+                IconButton {
+                    commands: "M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6";
+                    glyph: 16px;
+                    tooltip: root.looks ? (Lang.en ? "Back to the content" : "İçeriğe dön") : (Lang.en ? "Pattern, corners, background" : "Desen, köşeler, arka plan");
+                    on: root.looks;
+                    on-color: Theme.ink;
+                    clicked => { root.looks = !root.looks; }
+                }
+            }
+        }
+        HorizontalLayout {
+            x: 0;
+            y: root.height - 34px;
+            width: root.left;
+            height: 34px;
+            spacing: 8px;
+            Btn { horizontal-stretch: 1; primary: true; icon: Ic.copy; text: Lang.en ? "Copy" : "Kopyala"; enabled: Qr.state == 1; clicked => { Qr.copy(); } }
+            Btn { horizontal-stretch: 1; icon: Ic.down; text: root.looks ? "PNG" : Lang.en ? "Save" : "Kaydet"; enabled: Qr.state == 1; clicked => { Qr.save-png(); } }
+            if root.looks: Btn { horizontal-stretch: 1; icon: Ic.down; text: "SVG"; enabled: Qr.state == 1; clicked => { Qr.save-svg(); } }
+        }
+        Rectangle {
+            x: parent.width - root.side;
+            y: 0;
+            width: root.side;
+            height: parent.height;
+            border-radius: Theme.r-card;
+            background: Qr.state == 1 && !Qr.clear ? transparent : Theme.tile;
+            clip: true;
+            // its own ground is rounded already; a label below makes it taller than wide
+            if Qr.state == 1: Image {
+                property <length> w: Math.min(parent.width, parent.height / Qr.aspect);
+                width: self.w;
+                height: self.w * Qr.aspect;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                source: Qr.img;
+                image-fit: contain;
+                accessible-role: image;
+                accessible-label: Lang.en ? "The QR code" : "QR kod";
+            }
+            if Qr.state != 1: VerticalLayout {
+                alignment: center;
+                spacing: 10px;
+                HorizontalLayout {
+                    alignment: center;
+                    Icon { width: 30px; height: 30px; d: Qr.state == 2 ? Ic.x : Ic.qr; tint: Theme.dim; }
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    Text {
+                        width: 220px;
+                        text: Qr.state == 2 ? (Lang.en ? "The text is too long for a QR code" : "Metin bir QR kod için çok uzun")
+                            : Qr.kind == 1 ? (Lang.en ? "Type the network's name" : "Ağın adını yaz, kod burada belirir")
+                            : Qr.kind == 2 ? (Lang.en ? "Type a name or a number" : "Bir ad ya da numara yaz, kod burada belirir")
+                            : (Lang.en ? "The code appears here as you type" : "Yazdıkça kod burada belirir");
+                        color: Theme.sub;
+                        font-size: 12.5px;
+                        wrap: word-wrap;
+                        horizontal-alignment: center;
+                    }
+                }
+            }
+        }
+    }
+
+    // One line of the weather page's left card.
+    component WxFact inherits HorizontalLayout {
+        in property <string> name;
+        in property <string> value;
+        height: 22px;
+        Text { text: root.name; color: Theme.sub; font-size: 12px; vertical-alignment: center; }
+        Text {
+            text: root.value;
+            color: Theme.txt;
+            font-size: 12px;
+            font-weight: 600;
+            horizontal-stretch: 1;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+    }
+
+    // The hours of the chosen day: temperatures as a curve, the chance of rain as bars. Dragging
+    // over it chooses hours, a click one of them; the line on top sums them up.
+    component WxChart inherits Rectangle {
+        border-radius: Theme.r-card;
+        background: Theme.tile;
+        clip: true;
+        property <bool> chosen: Wx.from >= 0;
+        // weather.rs: CHART_W, CHART_H, CHART_PAD
+        property <length> pad: self.width * 20 / 444;
+        property <length> step: (self.width - 2 * self.pad) / Math.max(1, Wx.count - 1);
+        property <length> plot-y: 62px;
+        property <length> plot-h: 112px;
+        pure function at(x: length) -> int {
+            return Math.clamp(Math.round((x - root.pad) / root.step), 0, Wx.count - 1);
+        }
+        pure function px(i: int) -> length { return root.pad + i * root.step; }
+        // The other end while dragging, and where the keyboard stands.
+        property <int> anchor;
+        property <int> cursor;
+        function drag(i: int) {
+            root.cursor = i;
+            Wx.choose(Math.min(root.anchor, i), Math.max(root.anchor, i));
+        }
+
+        accessible-role: slider;
+        accessible-label: Wx.sum-said;
+        accessible-value: root.cursor;
+        accessible-value-minimum: 0;
+        accessible-value-maximum: Wx.count - 1;
+        accessible-value-step: 1;
+        accessible-action-increment => { root.anchor = Math.min(root.cursor + 1, Wx.count - 1); root.drag(root.anchor); }
+        accessible-action-decrement => { root.anchor = Math.max(root.cursor - 1, 0); root.drag(root.anchor); }
+
+        // the summary
+        HorizontalLayout {
+            x: 14px;
+            y: 6px;
+            width: parent.width - 28px;
+            height: 30px;
+            spacing: 12px;
+            Text {
+                text: Wx.sum-title;
+                color: Theme.txt;
+                font-size: 13px;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+            if root.chosen: VerticalLayout {
+                alignment: center;
+                Image { width: 20px; height: 20px; source: Wx.sum-icon; }
+            }
+            Text { text: Wx.sum-temp; color: Theme.txt; font-size: 12.5px; vertical-alignment: center; }
+            Text {
+                text: Wx.sum-rain;
+                color: Wx.sum-wet ? (Theme.dark ? #6cb6ff : #1160ad) : Theme.sub;
+                font-size: 12.5px;
+                font-weight: Wx.sum-wet ? 600 : 400;
+                vertical-alignment: center;
+            }
+            Text {
+                text: root.chosen ? Wx.sum-wind : Lang.en ? "drag for a range" : "aralık için sürükle";
+                color: root.chosen ? Theme.sub : Theme.dim;
+                font-size: root.chosen ? 12.5px : 11.5px;
+                horizontal-stretch: 1;
+                horizontal-alignment: root.chosen ? left : right;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+
+        // the chosen hours
+        Rectangle {
+            visible: root.chosen;
+            x: root.px(Wx.from) - 10px;
+            y: 40px;
+            width: (Wx.to - Wx.from) * root.step + 20px;
+            height: parent.height - 46px;
+            border-radius: Theme.r-row;
+            background: Theme.tile-h;
+        }
+        if root.chosen && Wx.to > Wx.from: Rectangle {
+            property <length> w: (Wx.to - Wx.from) * root.step + 20px;
+            x: root.px(Wx.from) - 10px;
+            y: root.plot-y + 30px;
+            width: self.w;
+            height: 18px;
+            Rectangle { x: 3px; width: 3px; border-radius: 1.5px; background: Theme.sub-solid; }
+            Rectangle { x: parent.width - 6px; width: 3px; border-radius: 1.5px; background: Theme.sub-solid; }
+        }
+
+        // Another day fades in.
+        property <int> day: Wx.day;
+        property <bool> shown: true;
+        property <float> seen;
+        property <float> k: root.shown ? 1 : 0;
+        animate k { duration: root.shown ? Theme.d-follow : 0ms; easing: Ease.touch; }
+        changed day => {
+            root.shown = false;
+            // read at 0 before it is sent off, or the change would not animate
+            root.seen = root.k;
+            root.shown = true;
+        }
+        Rectangle {
+            opacity: root.k;
+            for h in Wx.hours: Rectangle {
+                x: root.px(h.i) - 20px;
+                y: 0;
+                width: 40px;
+                if h.midnight: Rectangle {
+                    x: 20px;
+                    y: 44px;
+                    width: 1px;
+                    height: root.height - 74px;
+                    background: Theme.faint;
+                }
+                Text {
+                    y: root.plot-y + h.y * root.plot-h - 22px;
+                    width: 40px;
+                    text: h.temp;
+                    color: Theme.txt;
+                    font-size: 12.5px;
+                    font-weight: 600;
+                    horizontal-alignment: center;
+                }
+                Text {
+                    y: root.height - 24px;
+                    width: 40px;
+                    text: h.time;
+                    color: root.chosen && h.i >= Wx.from && h.i <= Wx.to ? Theme.txt : Theme.sub;
+                    font-size: 11.5px;
+                    horizontal-alignment: center;
+                }
+            }
+            Image {
+                x: 0;
+                y: root.plot-y;
+                width: root.width;
+                height: root.plot-h;
+                image-fit: fill;
+                source: Wx.chart;
+            }
+        }
+        if Wx.count == 0: Text {
+            text: Lang.en ? "No hours for this day" : "Bu gün için saatlik tahmin yok";
+            color: Theme.sub;
+            font-size: 12px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+
+        if keys.has-focus: Rectangle {
+            border-radius: root.border-radius;
+            border-width: 2px;
+            border-color: Theme.accent;
+        }
+        keys := FocusScope {
+            focus-on-click: false;
+            enabled: Wx.count > 0;
+            key-pressed(e) => {
+                if e.text == Key.LeftArrow || e.text == Key.RightArrow {
+                    root.go(e.text == Key.LeftArrow ? -1 : 1, e.modifiers.shift);
+                    return accept;
+                }
+                reject
+            }
+        }
+        function go(d: int, extend: bool) {
+            if !root.chosen {
+                root.cursor = 0;
+                root.anchor = 0;
+            } else {
+                root.cursor = Math.clamp(root.cursor + d, 0, Wx.count - 1);
+                if !extend { root.anchor = root.cursor; }
+            }
+            root.drag(root.cursor);
+        }
+        ta := TouchArea {
+            y: 38px;
+            height: parent.height - 38px;
+            enabled: Wx.count > 0;
+            mouse-cursor: MouseCursor.pointer;
+            // The click may be one on the only chosen hour: that lets go of it.
+            property <bool> again;
+            // A click is not quite still: hours are chosen from a real movement on.
+            property <bool> moving;
+            pointer-event(e) => {
+                if e.button != PointerEventButton.left { return; }
+                if e.kind == PointerEventKind.down {
+                    let i = root.at(self.mouse-x);
+                    self.moving = false;
+                    let wide = root.chosen && Wx.to > Wx.from;
+                    self.again = Wx.from == i && Wx.to == i;
+                    // An end of the range is a handle.
+                    root.anchor = wide && Math.abs((self.mouse-x - root.px(Wx.from)) / 1px) <= 10 ? Wx.to
+                        : wide && Math.abs((self.mouse-x - root.px(Wx.to)) / 1px) <= 10 ? Wx.from : i;
+                    root.drag(i);
+                } else if e.kind == PointerEventKind.up && self.again && Wx.from == Wx.to {
+                    Wx.choose(-1, -1);
+                }
+            }
+            moved => {
+                if Math.abs((self.mouse-x - self.pressed-x) / 1px) > 5 {
+                    self.moving = true;
+                }
+                if self.pressed && self.moving && root.at(self.mouse-x) != root.cursor {
+                    root.drag(root.at(self.mouse-x));
+                }
+            }
+        }
+    }
+
+    // vWeather: now on the left; the hours and the days on the right.
+    component WeatherPage inherits Rectangle {
+        if Wx.state != 2: VerticalLayout {
+            alignment: center;
+            spacing: 6px;
+            HorizontalLayout {
+                alignment: center;
+                Image { width: 40px; height: 40px; source: Wx.icon; }
+            }
+            Text {
+                text: Wx.state == 1 ? Wx.msg : (Lang.en ? "Loading…" : "Yükleniyor…");
+                color: Theme.sub;
+                font-size: 12px;
+                horizontal-alignment: center;
+            }
+        }
+        if Wx.state == 2: HorizontalLayout {
+            spacing: 8px;
+            // .wxnow
+            Rectangle {
+                width: 152px;
+                border-radius: Theme.r-card;
+                background: Theme.tile;
+                VerticalLayout {
+                    alignment: center;
+                    padding-left: 14px;
+                    padding-right: 14px;
+                    HorizontalLayout {
+                        alignment: center;
+                        Image { width: 66px; height: 66px; source: Wx.icon; }
+                    }
+                    Text {
+                        height: 52px;
+                        text: Wx.temp;
+                        color: Theme.txt;
+                        font-size: 44px;
+                        font-weight: 600;
+                        letter-spacing: -1.2px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: Wx.cond;
+                        color: Theme.txt;
+                        font-size: 13.5px;
+                        font-weight: 600;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+                    if Wx.old != "": Text {
+                        text: Wx.old;
+                        color: Theme.warn;
+                        font-size: 11.5px;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+                    Rectangle { height: 14px; }
+                    WxFact { name: Lang.en ? "Feels like" : "Hissedilen"; value: Wx.feels; }
+                    WxFact { name: Lang.en ? "Humidity" : "Nem"; value: Wx.hum; }
+                    WxFact { name: Lang.en ? "Wind" : "Rüzgâr"; value: Wx.wind; }
+                }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 8px;
+                WxChart { vertical-stretch: 1; }
+                // the days
+                strip := Rectangle {
+                    height: 82px;
+                    border-radius: Theme.r-card;
+                    background: Theme.tile;
+                    property <length> cell: (self.width - 10px) / Math.max(1, Wx.days.length);
+                    dh := Glide { border-radius: Theme.r-row; }
+                    Rectangle {
+                        x: 5px + Wx.day * strip.cell;
+                        y: 5px;
+                        width: strip.cell;
+                        height: parent.height - 10px;
+                        border-radius: Theme.r-row;
+                        background: Theme.tile-a;
+                        animate x { duration: Theme.d-follow; easing: Ease.follow; }
+                    }
+                    for d[i] in Wx.days: Rectangle {
+                        x: 5px + i * strip.cell;
+                        y: 5px;
+                        width: strip.cell;
+                        height: parent.height - 10px;
+                        accessible-role: tab;
+                        accessible-label: d.said;
+                        accessible-item-selected: i == Wx.day;
+                        accessible-action-default => { Wx.pick-day(i); }
+                        Text {
+                            y: 6px;
+                            width: parent.width;
+                            text: d.name;
+                            color: Theme.txt;
+                            font-size: 12.5px;
+                            font-weight: 600;
+                            horizontal-alignment: center;
+                        }
+                        HorizontalLayout {
+                            y: 24px;
+                            width: parent.width;
+                            height: 24px;
+                            alignment: center;
+                            spacing: 3px;
+                            VerticalLayout {
+                                alignment: center;
+                                Image { width: 22px; height: 22px; source: d.icon; }
+                            }
+                            if d.rain != "": Text {
+                                text: d.rain;
+                                color: Theme.dark ? #6cb6ff : #1160ad;
+                                font-size: 11.5px;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                            }
+                        }
+                        HorizontalLayout {
+                            y: 49px;
+                            width: parent.width;
+                            height: 18px;
+                            alignment: center;
+                            spacing: 5px;
+                            Text { text: d.hi; color: Theme.txt; font-size: 12.5px; vertical-alignment: center; }
+                            Text { text: d.lo; color: Theme.sub; font-size: 12.5px; vertical-alignment: center; }
+                        }
+                        if dk.has-focus: FocusRing { x: 2px; y: 2px; radius: Theme.r-row - 6px; w: parent.width - 12px; h: parent.height - 12px; }
+                        dk := FocusScope {
+                            focus-on-click: false;
+                            key-pressed(e) => {
+                                if e.text == Key.Return || e.text == " " {
+                                    Wx.pick-day(i);
+                                    return accept;
+                                }
+                                reject
+                            }
+                        }
+                        TouchArea {
+                            changed has-hover => { dh.hover(i, self.has-hover, parent.x, parent.y, parent.width, parent.height); }
+                            mouse-cursor: MouseCursor.pointer;
+                            clicked => { Wx.pick-day(i); }
+                        }
+                    }
+                }
+            }
+        }
+        // The city search under the header's field; a click beside it closes it.
+        if Wx.searching: TouchArea {
+            clicked => { Wx.stop-search(); }
+        }
+        if Wx.searching && Wx.res != 0: Rectangle {
+            x: parent.width - self.width - 36px;
+            y: 0;
+            width: 230px;
+            height: list.preferred-height;
+            border-radius: Theme.r-menu;
+            background: Theme.panel-2;
+            border-width: Theme.hair;
+            border-color: Theme.rim;
+            drop-shadow-offset-y: 6px;
+            drop-shadow-blur: 16px;
+            drop-shadow-color: Theme.shade(#00000059);
+            // What is under it must not get the clicks.
+            TouchArea { }
+            hl := Glide { border-radius: Theme.r-field; }
+            list := VerticalLayout {
+                padding: 4px;
+                for p[i] in Wx.places: Rectangle {
+                    accessible-role: button;
+                    accessible-label: p.name + ", " + p.sub;
+                    accessible-action-default => { Wx.pick(i); }
+                    VerticalLayout {
+                        padding-left: 10px;
+                        padding-right: 10px;
+                        padding-top: 5px;
+                        padding-bottom: 5px;
+                        Text { text: p.name; color: Theme.txt; font-weight: 600; overflow: elide; }
+                        Text { text: p.sub; color: Theme.sub; font-size: 11.5px; overflow: elide; }
+                    }
+                    pt := TouchArea {
+                        changed has-hover => { hl.hover(i, self.has-hover, parent.x, parent.y, parent.width, parent.height); }
+                        mouse-cursor: MouseCursor.pointer;
+                        clicked => { Wx.pick(i); }
+                    }
+                }
+                if Wx.res >= 2: VerticalLayout {
+                    padding: 8px;
+                    Text {
+                        text: Wx.res == 2 ? (Lang.en ? "Not found" : "Bulunamadı") : (Lang.en ? "The search failed" : "Arama yapılamadı");
+                        color: Theme.sub;
+                        font-size: 12px;
+                    }
+                }
+            }
+        }
+    }
+
+    // One of the day's rates. A click asks for it in the field.
+    component FxDayRow inherits Rectangle {
+        in property <FxDay> d;
+        height: 48px;
+        border-radius: Theme.r-row;
+        background: touch.has-hover ? Theme.tile-h : transparent;
+        animate background { duration: Theme.d-touch; easing: Ease.touch; }
+        accessible-role: button;
+        accessible-label: root.d.name + ", " + root.d.value;
+        accessible-description: root.d.way == 0 ? root.d.change
+            : root.d.way > 0 ? (Lang.en ? "up " : "yükseldi ") + root.d.change : (Lang.en ? "down " : "düştü ") + root.d.change;
+        accessible-action-default => { Fx.say(root.d.q); }
+        property <color> tone: root.d.code == "USD" ? Theme.ok : root.d.code == "EUR" ? Theme.ink
+            : root.d.code == "GAU" ? Theme.warn : #a855f7;
+        Bloom { width: parent.width; height: parent.height; border-radius: Theme.r-row; pressed: touch.pressed; px: touch.pressed-x; py: touch.pressed-y; }
+        Rectangle {
+            x: 10px;
+            y: 9px;
+            width: 30px;
+            height: 30px;
+            border-radius: 15px;
+            background: root.tone.with-alpha(0.18);
+            Text {
+                text: root.d.code == "USD" ? "$" : root.d.code == "EUR" ? "€" : root.d.code == "GBP" ? "£" : root.d.code == "GAU" ? "Au" : "Fr";
+                color: root.tone;
+                font-size: root.d.code == "GAU" || root.d.code == "CHF" ? 12px : 14px;
+                font-weight: 600;
+            }
+        }
+        Text {
+            x: 50px;
+            y: root.d.change == "" ? 14px : 5px;
+            height: 20px;
+            text: root.d.name;
+            color: Theme.txt;
+            font-size: 13px;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+        if root.d.change != "": Rectangle {
+            x: 50px;
+            y: 25px;
+            height: 16px;
+            width: 110px;
+            if root.d.way != 0: Path {
+                x: 0;
+                y: 4px;
+                width: 8px;
+                height: 7px;
+                viewbox-width: 8;
+                viewbox-height: 7;
+                commands: root.d.way > 0 ? "M4 0L8 7H0Z" : "M0 0H8L4 7Z";
+                fill: root.d.way > 0 ? Theme.ok : Theme.err;
+            }
+            Text {
+                x: root.d.way != 0 ? 12px : 0px;
+                height: parent.height;
+                text: root.d.change;
+                color: root.d.way > 0 ? Theme.ok : root.d.way < 0 ? Theme.err : Theme.sub;
+                font-size: 11.5px;
+                vertical-alignment: center;
+            }
+        }
+        Text {
+            x: parent.width - self.width - 12px;
+            height: parent.height;
+            text: root.d.value;
+            color: Theme.txt;
+            font-size: 14px;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+        if keys.has-focus: FocusRing { radius: Theme.r-row; w: root.width; h: root.height; }
+        // The price of an ounce on the exchanges, not what a shop asks.
+        if root.d.code == "GAU": Tipper {
+            width: root.width;
+            height: root.height;
+            text: Lang.en ? "From the world price of an ounce" : "Dünya ons fiyatından; kuyumcuda farklı olabilir";
+            on: touch.has-hover;
+            pressed: touch.pressed;
+        }
+        keys := FocusScope {
+            focus-on-click: false;
+            key-pressed(e) => {
+                if e.text == Key.Return || e.text == " " {
+                    Fx.say(root.d.q);
+                    return accept;
+                }
+                reject
+            }
+        }
+        touch := TouchArea {
+            mouse-cursor: MouseCursor.pointer;
+            clicked => { Fx.say(root.d.q); }
+        }
+    }
+
+    // vFx: say it in a line, read it large; the day's rates beside it.
     component FxPage inherits Rectangle {
         // setTimeout(() => inp.focus(), 300)
         property <bool> arm: true;
+        property <int> load: Fx.load;
+        changed load => {
+            inp.text = Fx.q;
+            inp.focus-in();
+        }
         Timer {
             interval: 300ms;
             running: root.arm;
@@ -6479,110 +7675,132 @@ slint::slint! {
                 inp.focus-in();
             }
         }
-        VerticalLayout {
-            alignment: start;
-            spacing: 8px;
-            // .fxbar
-            Rectangle {
-                height: 42px;
-                border-radius: Theme.r-field;
-                background: Theme.well;
-                border-width: Theme.hair;
-                border-color: Theme.panel-line;
+        Rectangle {
+            y: 0;
+            height: 42px;
+            border-radius: Theme.r-field;
+            background: Theme.well;
+            border-width: inp.focused ? 1.5px : Theme.hair;
+            border-color: inp.focused ? Theme.accent : Theme.panel-line;
+            animate border-color { duration: Theme.d-touch; easing: Ease.touch; }
+            TouchArea {
+                mouse-cursor: MouseCursor.text;
+                clicked => { inp.focus-in(); }
+            }
+            Icon { x: 15px; y: 13px; width: 16px; height: 16px; d: Ic6.search; tint: Theme.dim; }
+            inp := Input {
+                x: 42px;
+                width: parent.width - self.x - 14px;
+                height: parent.height;
+                font-size: 15px;
+                placeholder: Lang.en ? "100 usd to eur" : "100 dolar kaç tl";
+                init => { self.text = Fx.q; }
+                edited(t) => { Fx.edited(t); }
+                // Enter copies the rounded number.
+                accepted => { Fx.enter(); }
+            }
+        }
+        Rectangle {
+            x: 0;
+            y: 50px;
+            width: (parent.width - 8px) / 2;
+            height: parent.height - 50px;
+            border-radius: Theme.r-card;
+            background: Theme.tile;
+            if Fx.out == "" && Fx.note == "": VerticalLayout {
+                padding: 16px;
+                spacing: 8px;
+                alignment: start;
+                Text { text: Lang.en ? "Ask in your own words" : "Aklından geçtiği gibi yaz"; color: Theme.txt; font-size: 13.5px; font-weight: 600; }
+                Rectangle { height: 2px; }
+                for t in Lang.en ? ["250 usd to eur", "40 pounds to usd", "5 gold to usd"] : ["250 dolar kaç tl", "1500 tl kaç euro", "5 gram altın kaç tl"]: HorizontalLayout {
+                    alignment: start;
+                    Btn { width: self.preferred-width; height: 30px; radius: 15px; weight: 500; text: t; clicked => { Fx.say(t); } }
+                }
+            }
+            if Fx.note != "": Text {
+                x: 16px;
+                width: parent.width - 32px;
+                height: parent.height;
+                text: Fx.note;
+                color: Theme.sub;
+                font-size: 13px;
+                wrap: word-wrap;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            if Fx.out != "": Rectangle {
+                Text {
+                    x: 18px;
+                    y: 18px;
+                    width: parent.width - 36px;
+                    text: Fx.asked;
+                    color: Theme.sub;
+                    font-size: 13px;
+                    overflow: elide;
+                }
+                out := Text {
+                    x: 18px;
+                    y: 40px;
+                    width: parent.width - 36px;
+                    height: 44px;
+                    text: Fx.out;
+                    color: Theme.txt;
+                    // as large as its length allows
+                    font-size: Fx.out.character-count <= 11 ? 32px : Fx.out.character-count <= 15 ? 24px : 17px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                Text {
+                    x: 18px;
+                    y: 90px;
+                    width: parent.width - 36px;
+                    text: Fx.rate;
+                    color: Theme.sub;
+                    font-size: 12.5px;
+                    overflow: elide;
+                }
                 HorizontalLayout {
-                    padding-left: 16px;
-                    padding-right: 6px;
+                    x: 16px;
+                    y: parent.height - 46px;
+                    width: parent.width - 32px;
+                    height: 30px;
                     spacing: 8px;
-                    Rectangle {
-                        horizontal-stretch: 1;
-                        TouchArea {
-                            mouse-cursor: MouseCursor.text;
-                            clicked => { inp.focus-in(); }
-                        }
-                        inp := Input {
-                            width: parent.width;
-                            height: parent.height;
-                            font-size: 15px;
-                            placeholder: Lang.en ? "100 usd to eur" : "100 usd to try";
-                            init => { self.text = Fx.q; }
-                            edited(t) => { Fx.edited(t); }
-                            // Enter copies the rounded number.
-                            accepted => { Fx.enter(); }
-                        }
+                    alignment: start;
+                    Btn {
+                        width: self.preferred-width;
+                        height: 30px;
+                        radius: 15px;
+                        icon: Ic.copy;
+                        icon-size: 13px;
+                        text: Lang.en ? "Copy" : "Kopyala";
+                        clicked => { Fx.copy(); }
                     }
-                    Text {
-                        text: "=";
-                        color: Theme.sub;
-                        font-size: 15px;
-                        vertical-alignment: center;
-                        opacity: Fx.has ? 1 : 0;
-                        animate opacity { duration: Theme.d-touch; easing: Ease.touch; }
-                    }
-                    Text {
-                        text: Fx.out;
-                        color: Fx.err ? Theme.err : Theme.txt;
-                        font-size: Fx.err ? 13px : 16px;
-                        font-weight: Fx.err ? 500 : 600;
-                        vertical-alignment: center;
-                    }
-                    // .fxcopy: hidden (but keeping its place) while there is nothing to copy
-                    VerticalLayout {
-                        alignment: center;
-                        Rectangle {
-                            width: 30px;
-                            height: 30px;
-                            visible: Fx.has;
-                            accessible-role: button;
-                            accessible-label: Lang.en ? "Copy the result" : "Sonucu kopyala";
-                            property <float> s: ct.pressed ? 0.86 : 1;
-                            animate s { duration: ct.pressed ? Theme.d-press : Theme.d-follow; easing: ct.pressed ? Ease.touch : Ease.follow; }
-                            Rectangle {
-                                width: parent.width * parent.s;
-                                height: parent.height * parent.s;
-                                border-radius: self.width / 2;
-                                background: ct.has-hover ? Theme.key-h : Theme.tile-h;
-                                animate background { duration: Theme.d-touch; easing: Ease.touch; }
-                            }
-                            Icon {
-                                x: (parent.width - self.width) / 2;
-                                y: (parent.height - self.height) / 2;
-                                width: 15px;
-                                height: 15px;
-                                d: Ic.copy;
-                                tint: ct.has-hover ? Theme.txt : Theme.sub;
-                            }
-                            Tipper { width: parent.width; height: parent.height; text: Lang.en ? "Copy the result" : "Sonucu kopyala"; on: ct.has-hover; pressed: ct.pressed; }
-                            ct := TouchArea {
-                                mouse-cursor: MouseCursor.pointer;
-                                clicked => { Fx.copy(); }
-                            }
-                        }
-                    }
-                    if Fx.src != "": HorizontalLayout {
-                        padding-left: 2px;
-                        padding-right: 8px;
-                        Text {
-                            text: Fx.src;
-                            color: Theme.dim;
-                            font-size: 11px;
-                            vertical-alignment: center;
-                        }
+                    if Fx.rate != "": Btn {
+                        width: self.preferred-width;
+                        height: 30px;
+                        radius: 15px;
+                        icon: "M7 4v16M3 8l4-4 4 4M17 20V4M21 16l-4 4-4-4";
+                        icon-size: 13px;
+                        text: Lang.en ? "Swap" : "Çevir";
+                        clicked => { Fx.turn(); }
                     }
                 }
             }
-            // .fxpop
-            HorizontalLayout {
-                height: 38px;
-                spacing: 6px;
-                for p in Fx.pop: FxPopBtn {
-                    horizontal-stretch: 1;
-                    item: p;
-                    clicked => {
-                        inp.text = p.q;
-                        Fx.edited(p.q);
-                        inp.focus-in();
-                    }
-                }
+        }
+        Rectangle {
+            x: (parent.width + 8px) / 2;
+            y: 50px;
+            width: (parent.width - 8px) / 2;
+            height: parent.height - 50px;
+            border-radius: Theme.r-card;
+            background: Theme.tile;
+            VerticalLayout {
+                padding: 6px;
+                spacing: 2px;
+                alignment: center;
+                for d in Fx.days: FxDayRow { d: d; }
             }
         }
     }
@@ -6638,11 +7856,17 @@ slint::slint! {
         in property <float> frac;
         callback toggle();
         callback seek-line(int);
-        callback seek(float);
+        // The bar under the cover: it follows the pointer (0..1, `true` when it is grabbed) and the
+        // song moves when it is let go; `step` moves by seconds.
+        callback drag(float, bool);
+        callback drop();
+        callback cancel();
+        callback step(int);
     }
 
     export struct CalCell { day: string, key: string, we: bool, oth: bool, today: bool, sel: bool, ev: bool }
-    export struct CalRow { time: string, title: string, loc: string, color: color, accent: bool, from: string, local: bool, id: string }
+    // `join`: the address of its video call, or empty
+    export struct CalRow { time: string, title: string, loc: string, join: string, color: color, accent: bool, from: string, local: bool, id: string }
     export struct CalFeed { name: string, url: string, color: color, stat: string, kind: int }
 
     // The calendar (vCal) and its sources page (vCalSrc).
@@ -6650,6 +7874,7 @@ slint::slint! {
         // The small calendar tile (.t-day): short weekday ("PZT") and day of the month, set when
         // the panel opens.
         in property <string> tile-wd;
+        callback join(string);
         in property <string> tile-day;
         in property <string> month;
         in property <string> year;
@@ -6978,7 +8203,7 @@ slint::slint! {
             border-color: Theme.panel-line;
             drop-shadow-offset-y: 8px;
             drop-shadow-blur: 24px;
-            drop-shadow-color: #00000066;
+            drop-shadow-color: Theme.shade(#00000066);
             clip: true;
             list := Scroller {
                 x: 6px;
@@ -7278,6 +8503,8 @@ slint::slint! {
     export global Cmd {
         in property <[CmdRow]> rows;
         in property <int> sel;
+        // only makes reminders (Ctrl+Alt+H)
+        in property <bool> remind;
         callback edited(string);
         callback step(int);
         // row, or -1 for the chosen one
@@ -7288,6 +8515,7 @@ slint::slint! {
                 : kind == 3 ? "M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0"
                 : kind == 4 ? "M5 4h14a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM16 2v4M8 2v4M3 10h18"
                 : kind == 6 ? "M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0a3 3 0 1 1 6 0M21 16a3 3 0 1 1-6 0a3 3 0 1 1 6 0"
+                : kind == 7 ? "M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18M3 12h18M12 3c2.5 2.6 3.8 5.700 3.8 9s-1.300 6.400-3.800 9c-2.500-2.600-3.800-5.700-3.800-9s1.300-6.400 3.800-9"
                 : Ic6.note
         }
     }
@@ -7332,8 +8560,8 @@ slint::slint! {
             spacing: 8px;
             q := RemField {
                 vertical-stretch: 0;
-                icon: "M5 7l5 5-5 5M12 17h7";
-                placeholder: Lang.en ? "App, sum, 10 min tea, tomorrow 3 pm dentist…" : "Uygulama, hesap, 10 dk çay, yarın 15:00 dişçi…";
+                icon: Cmd.remind ? RemIc.clock : "M5 7l5 5-5 5M12 17h7";
+                placeholder: Cmd.remind ? (Lang.en ? "What to remind you of: tomorrow 3 pm dentist" : "Ne hatırlatayım? Yarın 15:00 dişçi") : Lang.en ? "App, sum, 10 min tea, tomorrow 3 pm dentist…" : "Uygulama, hesap, 10 dk çay, yarın 15:00 dişçi…";
                 edited(t) => {
                     list.content-y = 0;
                     Cmd.edited(t);
@@ -7751,27 +8979,77 @@ slint::slint! {
                     horizontal-alignment: center;
                     overflow: elide;
                 }
-                // .prog: click to jump
-                Rectangle { height: 10px; }
-                Rectangle {
-                    height: 6px;
+                // .prog: drag or click to jump. The line is thin, what can be grabbed is not.
+                Rectangle { height: 3px; }
+                seek := Rectangle {
+                    height: 17px;
                     opacity: root.dip;
+                    property <length> mid: 10px;
+                    property <bool> lit: tr.has-hover || tr.pressed || sk.has-focus;
+                    accessible-role: slider;
+                    accessible-label: Lang.en ? "Position in the song" : "Şarkıdaki yer";
+                    accessible-value: Lyr.a;
+                    accessible-action-increment => { Lyr.step(5); }
+                    accessible-action-decrement => { Lyr.step(-5); }
+                    if sk.has-focus: FocusRing { radius: 8px; w: seek.width; h: seek.height; }
+                    sk := FocusScope {
+                        focus-on-click: false;
+                        key-pressed(e) => {
+                            if e.text == Key.RightArrow || e.text == Key.UpArrow {
+                                Lyr.step(5);
+                                return accept;
+                            }
+                            if e.text == Key.LeftArrow || e.text == Key.DownArrow {
+                                Lyr.step(-5);
+                                return accept;
+                            }
+                            reject
+                        }
+                    }
                     tr := TouchArea {
+                        // a player that tells no length cannot be moved
+                        enabled: Lyr.b != "";
                         mouse-cursor: MouseCursor.pointer;
-                        clicked => { Lyr.seek(self.mouse-x / self.width); }
+                        pointer-event(e) => {
+                            if e.button == PointerEventButton.left {
+                                if e.kind == PointerEventKind.down {
+                                    Lyr.drag(self.mouse-x / self.width, true);
+                                } else if e.kind == PointerEventKind.up {
+                                    Lyr.drop();
+                                }
+                            }
+                            if e.kind == PointerEventKind.cancel {
+                                Lyr.cancel();
+                            }
+                        }
+                        moved => {
+                            if self.pressed {
+                                Lyr.drag(self.mouse-x / self.width, false);
+                            }
+                        }
                     }
                     Rectangle {
-                        y: (parent.height - self.height) / 2;
-                        height: tr.has-hover ? 6px : 4px;
+                        y: seek.mid - self.height / 2;
+                        height: seek.lit ? 6px : 4px;
                         animate height { duration: Theme.d-touch; easing: Ease.touch; }
-                        border-radius: 2px;
+                        border-radius: self.height / 2;
                         background: Theme.faint;
-                        Rectangle {
+                        fill := Rectangle {
                             x: 0;
                             width: parent.width * Math.clamp(Lyr.frac, 0, 1);
-                            border-radius: 2px;
+                            border-radius: self.height / 2;
                             background: Theme.txt;
                         }
+                    }
+                    Rectangle {
+                        property <length> d: seek.lit && Lyr.b != "" ? 12px : 0px;
+                        animate d { duration: Theme.d-touch; easing: Ease.touch; }
+                        x: Math.clamp(fill.width - self.d / 2, 0px, seek.width - self.d);
+                        y: seek.mid - self.d / 2;
+                        width: self.d;
+                        height: self.d;
+                        border-radius: self.d / 2;
+                        background: Theme.txt;
                     }
                 }
                 HorizontalLayout {
@@ -8071,6 +9349,28 @@ slint::slint! {
                     font-size: 12.5px;
                     vertical-alignment: center;
                     overflow: elide;
+                }
+            }
+            if root.r.join != "": Rectangle {
+                width: jl.preferred-width + 20px;
+                border-radius: 9px;
+                background: jt.pressed ? Theme.accent.darker(12%) : jt.has-hover ? Theme.accent.brighter(12%) : Theme.accent;
+                accessible-role: button;
+                accessible-label: jl.text + ": " + root.r.title;
+                accessible-action-default => { Cal.join(root.r.join); }
+                animate background { duration: Theme.d-touch; easing: Ease.touch; }
+                jl := Text {
+                    x: 10px;
+                    height: parent.height;
+                    text: Lang.en ? "Join" : "Katıl";
+                    color: Theme.on-accent;
+                    font-size: 11.5px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+                jt := TouchArea {
+                    mouse-cursor: MouseCursor.pointer;
+                    clicked => { Cal.join(root.r.join); }
                 }
             }
             if root.r.local: Rectangle {
@@ -8538,15 +9838,53 @@ slint::slint! {
     // The settings as the page shows them; Rust fills them on entering the page and after every
     // change. Segments: -1 when the stored value is none of the options (nothing is lit, as in
     // vSettings' seg()).
+    // note: why it does not work now, if so
+    export struct KeyRow { id: int, name: string, key: string, on: bool, note: string }
     export global Prefs {
+        // The section on show (SettingsPage). Kept, so that coming back lands on the same one.
+        in-out property <int> section;
         // 0 auto, 1 dark, 2 light
         in property <int> theme;
-        // 0 windows, 1 wallpaper, 2 custom
-        in property <int> accent-mode;
+        // 0 windows, 1 wallpaper, 2.. one of `accents`, -1 a colour of the user's own
+        in property <int> accent;
+        in property <[color]> accents;
+        in property <color> own-accent;
         // 0 notch, 1 capsule
         in property <int> shape;
+        // logical pixels, 0..24
+        in property <int> distance: 6;
+        in property <bool> clock12;
+        in property <bool> clock-seconds;
+        // 0 none, 1 short, 2 full; both written for today
+        in property <int> clock-date;
+        in property <string> date-short;
+        in property <string> date-full;
+        // 0 always, 1 when low, 2 never
+        in property <int> battery-number;
         // 0 small, 1 normal, 2 large, 3 larger
-        in property <int> island-size: 1;
+        in property <int> island-size;
+        // 0 live, 1 wallpaper, 2 solid; Windows' transparency effects off = always solid
+        in property <int> glass;
+        in property <bool> see-through: true;
+        // 0..100
+        in property <int> transparency;
+        in property <int> shadows: 100;
+        in property <int> corners: 100;
+        // 0 off, 1 normal, 2 clearer
+        in property <int> border: 1;
+        // empty = Windows' own
+        in property <string> font;
+        // 0 springy, 1 calm; 0 relaxed, 1 normal, 2 snappy
+        in property <int> motion-style;
+        in property <int> motion-speed: 1;
+        in property <bool> marquee;
+        in property <bool> song-line;
+        in property <bool> hidden-line;
+        in property <bool> rest-date;
+        in property <bool> rest-weather;
+        in property <string> rest-text;
+        callback rest-words(string);
+        in property <bool> album-colour;
         // 0 left, 1 centre, 2 right
         in property <int> position: 1;
         in property <bool> hover-open;
@@ -8556,6 +9894,7 @@ slint::slint! {
         in property <bool> bt-info;
         in property <bool> copy-note;
         in property <bool> smart-copy;
+        in property <bool> wheel-volume;
         in property <bool> shot-island;
         in property <bool> weather;
         in property <bool> on-top;
@@ -8577,12 +9916,12 @@ slint::slint! {
         in property <bool> upd-busy;
         callback update-click();
         in property <bool> timer-pill;
-        in property <bool> quick-note-key;
-        in property <bool> command-key;
-        // Smooth shell: installed (its rows show only then), its look taken over, and what to show
-        // here although it shows it too.
+        // the shortcuts, in the page's order; toggled by id
+        in property <[KeyRow]> keys;
+        callback toggle-key(int);
+        // Smooth shell: installed (its rows show only then), and what to show here although it
+        // shows it too.
         in property <bool> smooth-here;
-        in property <bool> smooth-look;
         in property <bool> smooth-dnd;
         in property <bool> smooth-osd;
         in property <bool> smooth-notifs;
@@ -8591,6 +9930,12 @@ slint::slint! {
         in property <int> language;
         // key as stored in state.json ("theme", "accentMode", ...), option index
         callback choose(string, int);
+        callback own-accent-pick();
+        // the installed fonts while their list is open ("" = Windows' own), and the one picked
+        in property <[string]> fonts;
+        in-out property <bool> font-list-open;
+        callback font-list(bool);
+        callback font-pick(string);
         // key as stored in state.json ("hoverOpen", ...)
         callback toggle(string);
         callback reset-layout();
@@ -8605,7 +9950,7 @@ slint::slint! {
         in property <int> sel;
         callback chosen(int);
         callback focus-in(length, length);
-        min-height: 30px;
+        min-height: 31px;
         spacing: 8px;
         Text {
             text: root.text;
@@ -8626,50 +9971,55 @@ slint::slint! {
         }
     }
 
-    // .sbtn: icon over a short label; .warn turns red on hover. Disabled ones are for actions
-    // whose feature is not ported yet.
-    component SetBtn inherits Rectangle {
-        in property <string> text;
+    // Where the accent comes from: Windows, the wallpaper, one of the colours, or the user's own.
+    component AccentDot inherits Rectangle {
+        in property <string> name;
+        in property <color> fill;
+        // a glyph instead of a colour
         in property <string> icon;
-        in property <bool> warn;
-        in property <bool> enabled: true;
+        in property <bool> on;
         callback clicked();
-        height: 52px;
+        callback focus-in(length, length);
+        width: 26px;
+        height: 28px;
         accessible-role: button;
-        accessible-label: root.text;
-        opacity: root.enabled ? 1 : 0.4;
-        property <bool> hot: touch.has-hover && root.enabled;
-        property <color> ink: self.hot ? (root.warn ? Theme.err : Theme.txt) : Theme.sub;
-        property <float> s: touch.pressed ? 0.94 : 1;
+        accessible-label: root.name + (root.on ? (Lang.en ? ", selected" : ", seçili") : "");
+        accessible-action-default => { root.clicked(); }
+        property <float> s: touch.pressed ? 0.88 : 1;
         animate s { duration: touch.pressed ? Theme.d-press : Theme.d-follow; easing: touch.pressed ? Ease.touch : Ease.follow; }
+        // the ring of the chosen one
+        Rectangle {
+            x: 1px;
+            y: 2px;
+            width: 24px;
+            height: 24px;
+            border-radius: 12px;
+            border-width: 2px;
+            border-color: Theme.txt;
+            opacity: root.on ? 1 : 0;
+            animate opacity { duration: Theme.d-touch; easing: Ease.touch; }
+        }
         Rectangle {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
-            width: parent.width * root.s;
-            height: parent.height * root.s;
-            border-radius: Theme.r-ctl;
-            background: root.hot ? Theme.tile-h : transparent;
-            animate background { duration: Theme.d-touch; easing: Ease.touch; }
-        }
-        VerticalLayout {
-            alignment: center;
-            spacing: 6px;
-            HorizontalLayout {
-                alignment: center;
-                Icon { width: 18px; height: 18px; d: root.icon; tint: root.ink; }
-            }
-            Text {
-                text: root.text;
-                color: root.ink;
-                animate color { duration: Theme.d-touch; easing: Ease.touch; }
-                font-size: 12px;
-                horizontal-alignment: center;
+            width: 18px * root.s;
+            height: self.width;
+            border-radius: self.width / 2;
+            background: root.icon == "" ? root.fill : touch.has-hover ? Theme.key-h : Theme.key;
+            if root.icon != "": Icon {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                width: 11px;
+                height: 11px;
+                weight: 2.2;
+                d: root.icon;
+                tint: Theme.txt;
             }
         }
-        if keys.has-focus: FocusRing { radius: Theme.r-ctl; w: root.width; h: root.height; }
+        if keys.has-focus: FocusRing { radius: 13px; w: root.width; h: root.height; }
         keys := FocusScope {
-            enabled: root.enabled;
             focus-on-click: false;
+            changed has-focus => { if self.has-focus { root.focus-in(root.absolute-position.y, root.height); } }
             key-pressed(e) => {
                 if e.text == Key.Return || e.text == " " {
                     root.clicked();
@@ -8678,19 +10028,332 @@ slint::slint! {
                 reject
             }
         }
+        Tipper { width: root.width; height: root.height; text: root.name; on: touch.has-hover || keys.has-focus; pressed: touch.pressed; above: true; }
         touch := TouchArea {
-            enabled: root.enabled;
-            mouse-cursor: root.enabled ? MouseCursor.pointer : MouseCursor.default;
+            mouse-cursor: MouseCursor.pointer;
             clicked => { root.clicked(); }
         }
     }
 
-    // .sbox: one column of settings.
-    component SetBox inherits Rectangle {
-        border-radius: Theme.r-card;
-        background: Theme.tile;
+    // .sline with a slider on the right, 0..100.
+    component SliderLine inherits HorizontalLayout {
+        in property <string> text;
+        in property <int> value;
+        in property <int> max: 100;
+        // what a drag rounds to, and an arrow key moves by
+        in property <int> step: 1;
+        in property <int> key-step: 5;
+        in property <string> shown: Lang.en ? root.value + "%" : "%" + root.value;
+        in property <bool> enabled: true;
+        callback set(int);
+        callback focus-in(length, length);
+        min-height: 31px;
+        spacing: 8px;
+        opacity: root.enabled ? 1 : 0.4;
+        Text {
+            text: root.text;
+            color: Theme.txt;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+        bar := Rectangle {
+            width: 180px;
+            property <length> span: self.width - 16px;
+            function put(v: int) {
+                if root.enabled && Math.clamp(v, 0, root.max) != root.value { root.set(Math.clamp(v, 0, root.max)); }
+            }
+            accessible-role: slider;
+            accessible-label: root.text;
+            accessible-enabled: root.enabled;
+            accessible-value: root.value;
+            accessible-value-minimum: 0;
+            accessible-value-maximum: root.max;
+            accessible-value-step: root.key-step;
+            accessible-action-increment => { self.put(root.value + root.key-step); }
+            accessible-action-decrement => { self.put(root.value - root.key-step); }
+            Rectangle {
+                x: 0px;
+                y: (parent.height - self.height) / 2;
+                height: 6px;
+                border-radius: 3px;
+                background: Theme.key;
+                Rectangle {
+                    x: 0px;
+                    width: knob.x + 8px;
+                    border-radius: 3px;
+                    background: Theme.accent;
+                }
+            }
+            knob := Rectangle {
+                x: bar.span * root.value / root.max;
+                y: (parent.height - self.height) / 2;
+                width: 16px;
+                height: 16px;
+                border-radius: 8px;
+                background: #ffffff;
+                border-width: Theme.dark ? 0px : Theme.hair;
+                border-color: #00000040;
+            }
+            if keys.has-focus: FocusRing { radius: 10px; w: bar.width; h: bar.height; }
+            keys := FocusScope {
+                focus-on-click: false;
+                enabled: root.enabled;
+                changed has-focus => { if self.has-focus { root.focus-in(root.absolute-position.y, root.height); } }
+                key-pressed(e) => {
+                    if e.text == Key.LeftArrow || e.text == Key.DownArrow {
+                        bar.put(root.value - root.key-step);
+                        return accept;
+                    }
+                    if e.text == Key.RightArrow || e.text == Key.UpArrow {
+                        bar.put(root.value + root.key-step);
+                        return accept;
+                    }
+                    reject
+                }
+            }
+            ta := TouchArea {
+                enabled: root.enabled;
+                mouse-cursor: MouseCursor.pointer;
+                function follow() { bar.put(Math.round((self.mouse-x - 8px) / bar.span * root.max / root.step) * root.step); }
+                pointer-event(e) => {
+                    if e.button == PointerEventButton.left && e.kind == PointerEventKind.down { self.follow(); }
+                }
+                moved => { if self.pressed { self.follow(); } }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Num { width: 38px; align: 1; text: root.shown; ink: Theme.sub; font-size: 12.5px; font-weight: 400; }
+        }
     }
 
+    // A small round button in the corner of a page: only its icon, the name comes up on hover. One
+    // that throws something away (`ask`) opens up on the first press and says so; only the second
+    // press does it. Left alone, it closes again.
+    component CornerBtn inherits Rectangle {
+        in property <string> text;
+        in property <string> icon;
+        in property <string> ask;
+        in property <bool> warn;
+        callback clicked();
+        property <bool> armed;
+        property <bool> hot: touch.has-hover || self.armed;
+        property <color> ink: self.armed || (self.hot && root.warn) ? Theme.err : self.hot ? Theme.txt : Theme.sub-solid;
+        function press() {
+            if root.ask != "" && !root.armed {
+                root.armed = true;
+            } else {
+                root.armed = false;
+                root.clicked();
+            }
+        }
+        Timer { interval: 3s; running: root.armed; triggered => { root.armed = false; } }
+        height: 30px;
+        width: root.armed ? said.preferred-width + 44px : 30px;
+        animate width { duration: Theme.d-follow; easing: Ease.close; }
+        accessible-role: button;
+        accessible-label: root.armed ? root.ask : root.text;
+        accessible-action-default => { root.press(); }
+        property <float> s: touch.pressed ? 0.9 : 1;
+        animate s { duration: touch.pressed ? Theme.d-press : Theme.d-follow; easing: touch.pressed ? Ease.touch : Ease.follow; }
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: parent.width * root.s;
+            height: parent.height * root.s;
+            border-radius: self.height / 2;
+            background: root.hot ? Theme.key-h : Theme.key;
+            animate background { duration: Theme.d-touch; easing: Ease.touch; }
+        }
+        Rectangle {
+            clip: true;
+            Icon { x: 8px; y: 8px; width: 14px; height: 14px; d: root.icon; tint: root.ink; }
+            said := Text {
+                x: 30px;
+                height: parent.height;
+                visible: root.width > 31px;
+                text: root.ask;
+                color: root.ink;
+                font-size: 12px;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+        }
+        if keys.has-focus: FocusRing { radius: 15px; w: root.width; h: root.height; }
+        keys := FocusScope {
+            focus-on-click: false;
+            key-pressed(e) => {
+                if e.text == Key.Return || e.text == " " {
+                    root.press();
+                    return accept;
+                }
+                reject
+            }
+        }
+        Tipper { width: root.width; height: root.height; text: root.text; on: touch.has-hover || keys.has-focus; pressed: touch.pressed; above: true; }
+        touch := TouchArea {
+            mouse-cursor: MouseCursor.pointer;
+            clicked => { root.press(); }
+        }
+    }
+
+    // A name in the settings' side menu. The mark behind the chosen one is the menu's own: it
+    // glides from one name to the next.
+    component SetTab inherits Rectangle {
+        in property <int> at;
+        in property <string> text;
+        in property <string> icon;
+        in property <bool> filled;
+        callback again();
+        property <bool> on: Prefs.section == root.at;
+        y: root.at * 36px;
+        height: 34px;
+        border-radius: Theme.r-row;
+        background: touch.has-hover && !root.on ? Theme.tile : transparent;
+        animate background { duration: Theme.d-touch; easing: Ease.touch; }
+        accessible-role: tab;
+        accessible-label: root.text;
+        accessible-item-selected: root.on;
+        accessible-action-default => { Prefs.section = root.at; }
+        Icon { x: 11px; y: 9px; width: 16px; height: 16px; d: root.icon; tint: root.on ? Theme.txt : Theme.sub-solid; }
+        // half of the disc: light and dark
+        if root.filled: Path {
+            x: 11px;
+            y: 9px;
+            width: 16px;
+            height: 16px;
+            viewbox-width: 24;
+            viewbox-height: 24;
+            commands: "M12 3a9 9 0 0 1 0 18z";
+            fill: root.on ? Theme.txt : Theme.sub-solid;
+        }
+        Text {
+            x: 37px;
+            width: parent.width - self.x - 6px;
+            height: parent.height;
+            text: root.text;
+            color: Theme.txt;
+            font-size: 13px;
+            font-weight: root.on ? 600 : 400;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        if keys.has-focus: FocusRing { radius: Theme.r-row; w: root.width; h: root.height; }
+        keys := FocusScope {
+            focus-on-click: false;
+            key-pressed(e) => {
+                if e.text == Key.Return || e.text == " " {
+                    Prefs.section = root.at;
+                    return accept;
+                }
+                reject
+            }
+        }
+        touch := TouchArea {
+            mouse-cursor: MouseCursor.pointer;
+            clicked => { Prefs.section = root.at; root.again(); }
+        }
+    }
+
+    // Between two settings.
+    component SetRule inherits Rectangle {
+        height: Theme.hair;
+        background: Theme.panel-line;
+    }
+
+    // One shortcut: its letter on a key, what it does, its switch.
+    component KeyLine inherits Rectangle {
+        in property <KeyRow> r;
+        callback focus-in(length, length);
+        Rectangle {
+            x: 0px;
+            y: (parent.height - self.height) / 2;
+            width: 22px;
+            height: 22px;
+            border-radius: 6px;
+            background: Theme.tile-a;
+            Text {
+                text: root.r.key;
+                color: root.r.on && root.r.note == "" ? Theme.txt : Theme.dim;
+                font-size: 12px;
+                font-weight: 600;
+            }
+        }
+        VerticalLayout {
+            x: 31px;
+            width: parent.width - self.x - 46px;
+            alignment: center;
+            Text {
+                text: root.r.name;
+                color: root.r.on ? Theme.txt : Theme.sub;
+                overflow: elide;
+            }
+            if root.r.note != "": Text {
+                text: root.r.note;
+                color: Theme.warn;
+                font-size: 11px;
+                overflow: elide;
+            }
+        }
+        Switch {
+            x: parent.width - self.width;
+            y: (parent.height - self.height) / 2;
+            on: root.r.on;
+            label: root.r.name + ", Ctrl+Alt+" + root.r.key + (root.r.note != "" ? ", " + root.r.note : "");
+            toggled => { Prefs.toggle-key(root.r.id); }
+            focus-in => { root.focus-in(root.absolute-position.y, root.height); }
+        }
+    }
+
+    // One installed font; picking it changes the whole island at once, which is the preview.
+    component FontLine inherits Rectangle {
+        in property <string> family;
+        callback focus-in(length, length);
+        property <bool> on: Prefs.font == root.family;
+        property <string> name: root.family == "" ? "Segoe UI" : root.family;
+        height: 31px;
+        accessible-role: button;
+        accessible-label: root.name + (root.on ? (Lang.en ? ", selected" : ", seçili") : "");
+        accessible-action-default => { Prefs.font-pick(root.family); }
+        Rectangle {
+            x: 0px;
+            y: 1px;
+            height: 29px;
+            border-radius: Theme.r-ctl;
+            background: root.on ? Theme.tile-a : touch.has-hover ? Theme.tile : transparent;
+            animate background { duration: Theme.d-touch; easing: Ease.touch; }
+        }
+        Text {
+            x: 10px;
+            width: parent.width - 20px;
+            height: parent.height;
+            text: root.name;
+            color: Theme.txt;
+            font-weight: root.on ? 600 : 400;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        if keys.has-focus: FocusRing { radius: Theme.r-ctl; w: root.width; h: root.height; }
+        keys := FocusScope {
+            focus-on-click: false;
+            changed has-focus => { if self.has-focus { root.focus-in(root.absolute-position.y, root.height); } }
+            key-pressed(e) => {
+                if e.text == Key.Return || e.text == " " {
+                    Prefs.font-pick(root.family);
+                    return accept;
+                }
+                reject
+            }
+        }
+        touch := TouchArea {
+            mouse-cursor: MouseCursor.pointer;
+            clicked => { Prefs.font-pick(root.family); }
+        }
+    }
+
+    // Sections on the left, the chosen one's rows on the right, what acts on the whole island in
+    // the corner. Every section fits without scrolling in the compact panel.
     component SettingsPage inherits Rectangle {
         callback go-spotify();
         // Tab moves focus row by row but the Flickable does not follow it, so a row below the
@@ -8699,170 +10362,471 @@ slint::slint! {
             let rel = top - sf.absolute-position.y;
             let range = max(0px, sf.content-height - sf.height);
             if rel < 0 {
-                sf.viewport-y = min(0px, sf.viewport-y - rel + 8px);
+                sf.content-y = min(0px, sf.content-y - rel + 8px);
             } else if rel + h > sf.height {
-                sf.viewport-y = max(-range, sf.viewport-y - (rel + h - sf.height) - 8px);
+                sf.content-y = max(-range, sf.content-y - (rel + h - sf.height) - 8px);
             }
         }
-        VerticalLayout {
+        // The new section's rows come in while the mark is still on its way.
+        property <int> section: Prefs.section;
+        property <bool> in: true;
+        property <float> k: root.in ? 1 : 0;
+        property <float> seen;
+        animate k { duration: root.in ? Theme.d-in : 0ms; easing: Ease.out; }
+        changed section => {
+            root.show-fonts(false);
+            root.come-in();
+        }
+        function come-in() {
+            sf.content-y = 0;
+            root.in = false;
+            // read at 0 before it is sent off, or the change would not animate
+            root.seen = root.k;
+            root.in = true;
+        }
+        // The list of fonts instead of the look's rows.
+        property <bool> fonts;
+        property <int> fonts-n: Prefs.fonts.length;
+        changed fonts-n => { if self.fonts-n > 0 { root.come-in(); } }
+        function show-fonts(open: bool) {
+            if open != root.fonts {
+                root.fonts = open;
+                Prefs.font-list(open);
+                root.come-in();
+            }
+        }
+        Rectangle {
+            x: 0px;
+            y: 0px;
+            width: 142px;
+            accessible-role: tab-list;
+            Rectangle {
+                x: 0px;
+                y: Prefs.section * 36px;
+                animate y { duration: Theme.d-follow; easing: Ease.follow; }
+                height: 34px;
+                border-radius: Theme.r-row;
+                background: Theme.tile-a;
+            }
+            SetTab { at: 0; text: Lang.en ? "Look" : "Görünüm"; icon: "M21 12a9 9 0 1 1-18 0a9 9 0 1 1 18 0"; filled: true; again => { root.show-fonts(false); } }
+            SetTab { at: 1; text: Lang.en ? "Glass" : "Cam"; icon: "M7 4h10a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3zM8 11.5l3.5-3.5M8.5 16l7.5-7.5"; }
+            SetTab { at: 2; text: Lang.en ? "Island" : "Ada"; icon: "M8 7h8a5 5 0 0 1 0 10H8A5 5 0 0 1 8 7z"; }
+            SetTab { at: 3; text: Lang.en ? "Closed island" : "Kapalı ada"; icon: "M4 5h16M9 10h6a3.5 3.5 0 0 1 0 7H9a3.5 3.5 0 0 1 0-7z"; }
+            SetTab { at: 4; text: Lang.en ? "Media" : "Medya"; icon: "M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0a3 3 0 1 1 6 0M21 16a3 3 0 1 1-6 0a3 3 0 1 1 6 0"; }
+            SetTab { at: 5; text: Lang.en ? "Notifications" : "Bildirimler"; icon: "M6 9a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7M10 20h4"; }
+            SetTab { at: 6; text: Lang.en ? "General" : "Genel"; icon: "M4 7h10M18 7h2M4 17h2M10 17h10M18 7a2 2 0 1 1-4 0a2 2 0 1 1 4 0M10 17a2 2 0 1 1-4 0a2 2 0 1 1 4 0"; }
+            SetTab { at: 7; text: Lang.en ? "Shortcuts" : "Kısayollar"; icon: "M4 6h16a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2zM6 10h0.1M10 10h0.1M14 10h0.1M18 10h0.1M8 14h8"; }
+        }
+        if root.fonts: HorizontalLayout {
+            x: 150px;
+            y: 0px;
+            height: 30px;
             spacing: 8px;
-            // .set2: two equal columns, as tall as the longer one. Compact layout: they scroll
-            // (wheel) above the button row, which stays in view.
-            sf := Scroller {
-                vertical-stretch: 1;
-                content-height: cols.preferred-height;
-                cols := HorizontalLayout {
-                    width: sf.width;
-                    spacing: 8px;
-                    SetBox {
-                        width: (root.width - 8px) / 2;
-                        VerticalLayout {
-                            padding-left: 8px;
-                            padding-right: 8px;
-                            padding-top: 10px;
-                            padding-bottom: 4px;
-                            alignment: start;
-                            Lb { text: Lang.en ? "LOOK" : "GÖRÜNÜM"; }
-                            Rectangle { height: 4px; }
-                            SegLine {
-                                focus-in(t, h) => { root.reveal(t, h); }
-                                text: Lang.en ? "Theme" : "Tema";
-                                items: Lang.en ? ["Auto", "Dark", "Light"] : ["Otomatik", "Koyu", "Açık"];
-                                sel: Prefs.theme;
-                                chosen(i) => { Prefs.choose("theme", i); }
-                            }
-                            SegLine {
-                                focus-in(t, h) => { root.reveal(t, h); }
-                                text: Lang.en ? "Accent colour" : "Vurgu rengi";
-                                items: Lang.en ? ["Windows", "Wallpaper", "Custom"] : ["Windows", "Duvar kağıdı", "Özel"];
-                                sel: Prefs.accent-mode;
-                                chosen(i) => { Prefs.choose("accentMode", i); }
-                            }
-                            SegLine {
-                                focus-in(t, h) => { root.reveal(t, h); }
-                                text: Lang.en ? "Shape" : "Görünüm şekli";
-                                items: Lang.en ? ["Notch", "Capsule"] : ["Çentik", "Kapsül"];
-                                sel: Prefs.shape;
-                                chosen(i) => { Prefs.choose("shape", i); }
-                            }
-                            SegLine {
-                                focus-in(t, h) => { root.reveal(t, h); }
-                                text: Lang.en ? "Size" : "Boyut";
-                                items: Lang.en ? ["88%", "100%", "114%", "130%"] : ["%88", "%100", "%114", "%130"];
-                                sel: Prefs.island-size;
-                                chosen(i) => { Prefs.choose("islandSize", i); }
-                            }
-                            SegLine {
-                                focus-in(t, h) => { root.reveal(t, h); }
-                                text: Lang.en ? "Language" : "Dil";
-                                // (a language is called what it calls itself)
-                                items: [Lang.en ? "System" : "Sistem", "Türkçe", "English"];
-                                sel: Prefs.language;
-                                chosen(i) => { Prefs.choose("language", i); }
-                            }
-                            SegLine {
-                                focus-in(t, h) => { root.reveal(t, h); }
-                                text: Lang.en ? "Position" : "Konum";
-                                items: Lang.en ? ["Left", "Centre", "Right"] : ["Sol", "Orta", "Sağ"];
-                                sel: Prefs.position;
-                                chosen(i) => { Prefs.choose("position", i); }
-                            }
-                            SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; text: Lang.en ? "Open on hover" : "Üzerine gelince aç"; on: Prefs.hover-open; toggled => { Prefs.toggle("hoverOpen"); } }
-                            SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; tip: Lang.en ? "On: shows the time and battery. Off: hides until the cursor reaches the top edge." : "Açıkken saat ve pil görünür. Kapalıyken imleç üst kenara gelene kadar gizlenir."; text: Lang.en ? "Always show" : "Her zaman göster"; on: Prefs.always-show; toggled => { Prefs.toggle("alwaysShow"); } }
-                            Rectangle { height: 8px; }
-                            Lb { text: Lang.en ? "SHOW ON THE ISLAND" : "ADADA GÖSTER"; }
-                            Rectangle { height: 4px; }
-                            SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; tip: Lang.en ? "A green/orange dot while an app uses the camera or the microphone" : "Bir uygulama kamerayı ya da mikrofonu kullanırken adada yeşil/turuncu nokta"; text: Lang.en ? "Camera and microphone dot" : "Kamera ve mikrofon göstergesi"; on: Prefs.privacy; toggled => { Prefs.toggle("privacy"); } }
-                            SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; tip: Lang.en ? "Files arriving in Downloads and copies in Explorer" : "İndirilenler klasörüne inen dosyalar ve Gezgin'deki kopyalamalar"; text: Lang.en ? "Download and copy progress" : "İndirme ve kopyalama ilerlemesi"; on: Prefs.progress; toggled => { Prefs.toggle("progress"); } }
-                            SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; tip: Lang.en ? "Its name and battery when Bluetooth headphones connect" : "Bluetooth kulaklık bağlanınca adı ve pil seviyesi"; text: Lang.en ? "Bluetooth headphone info" : "Bluetooth kulaklık bilgisi"; on: Prefs.bt-info; toggled => { Prefs.toggle("btInfo"); } }
-                            SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; tip: Lang.en ? "A short note on the island when something is copied (never what it is)" : "Bir şey kopyalandığında adada kısa bir not (içerik gösterilmez)"; text: Lang.en ? "Copy notice" : "Kopyalama bildirimi"; on: Prefs.copy-note; toggled => { Prefs.toggle("copyNote"); } }
-                            SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; tip: Lang.en ? "One button on the island for a copied date, price, link, colour or foreign text" : "Kopyalanan tarih, fiyat, bağlantı, renk ya da yabancı metin için adada tek düğme"; text: Lang.en ? "Smart copy" : "Akıllı kopya"; on: Prefs.smart-copy; toggled => { Prefs.toggle("smartCopy"); } }
-                            SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; tip: Lang.en ? "A preview on the island after Win+Shift+S: get the text, keep it on the shelf, send it to the phone, drag it" : "Win+Shift+S ile ekran görüntüsü alınca adada önizleme: metni çıkar, rafa ekle, telefona gönder, sürükle"; text: Lang.en ? "Screenshot shortcuts" : "Ekran görüntüsü kısayolları"; on: Prefs.shot-island; toggled => { Prefs.toggle("shotIsland"); } }
-                            SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; tip: Lang.en ? "The weather now, left on the main page (Open-Meteo)" : "Ana ekranın solunda o anki hava durumu (Open-Meteo)"; text: Lang.en ? "Weather card" : "Hava durumu kartı"; on: Prefs.weather; toggled => { Prefs.toggle("weather"); } }
-                            if Claude.here: SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; tip: Lang.en ? "A bubble next to the island while Claude Code works: its state, permission requests and questions. This adds hooks to Claude’s settings file; turning it off removes them" : "Claude Code çalışırken adanın yanında bir balon: durumu, izin istekleri ve soruları. Bunun için Claude’un ayar dosyasına kanca eklenir, kapatınca silinir"; text: Lang.en ? "Claude status" : "Claude durumu"; on: Claude.enabled; toggled => { Claude.switch(); } }
+            alignment: start;
+            CornerBtn {
+                text: Lang.en ? "Back" : "Geri";
+                icon: "M15 18l-6-6 6-6";
+                clicked => { root.show-fonts(false); }
+            }
+            Text { text: Lang.en ? "Typeface" : "Yazı tipi"; color: Theme.txt; font-weight: 600; vertical-alignment: center; }
+        }
+        sf := Scroller {
+            x: 150px;
+            y: root.fonts ? 38px : 0px;
+            marked: root.fonts;
+            width: root.width - self.x;
+            height: root.height - 38px - self.y;
+            content-height: card.height;
+            card := Rectangle {
+                y: 0px;
+                width: sf.width;
+                height: Math.max(sf.height, rows.preferred-height);
+                border-radius: Theme.r-card;
+                background: Theme.tile;
+                rows := VerticalLayout {
+                    y: 0px;
+                    height: self.preferred-height;
+                    padding-left: 12px;
+                    padding-right: 10px;
+                    padding-top: 4px;
+                    padding-bottom: 4px;
+                    opacity: root.k;
+                    if root.fonts: Rectangle {
+                        height: Math.ceil(Prefs.fonts.length / 2) * 31px;
+                        for f[i] in Prefs.fonts: FontLine {
+                            x: Math.mod(i, 2) == 0 ? 0px : parent.width / 2 + 4px;
+                            y: Math.floor(i / 2) * 31px;
+                            width: parent.width / 2 - 4px;
+                            family: f;
+                            focus-in(t, h) => { root.reveal(t, h); }
                         }
                     }
-                    SetBox {
-                        width: (root.width - 8px) / 2;
-                        VerticalLayout {
-                            padding-left: 8px;
-                            padding-right: 8px;
-                            padding-top: 10px;
-                            padding-bottom: 4px;
-                            alignment: start;
-                            Lb { text: Lang.en ? "BEHAVIOUR" : "DAVRANIŞ"; }
-                            Rectangle { height: 4px; }
-                            SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; text: Lang.en ? "Always on top" : "Her zaman üstte"; on: Prefs.on-top; toggled => { Prefs.toggle("onTop"); } }
-                            SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; text: Lang.en ? "Show the playing song" : "Çalan şarkıyı göster"; on: Prefs.mini; toggled => { Prefs.toggle("mini"); } }
-                            SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; tip: Lang.en ? "The song’s name and artist are sent to lrclib.net" : "Şarkı adı ve sanatçı lrclib.net'e gönderilir"; text: Lang.en ? "Synced lyrics" : "Senkron şarkı sözleri"; on: Prefs.lyrics; toggled => { Prefs.toggle("lyrics"); } }
-                            HorizontalLayout {
-                                min-height: 30px;
-                                spacing: 6px;
-                                Text { text: Lang.en ? "Song search on Spotify" : "Spotify’da şarkı arama"; color: Theme.txt; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
-                                VerticalLayout {
-                                    alignment: center;
-                                    Btn {
-                                        height: 26px;
-                                        radius: 13px;
-                                        text: Song.linked ? (Lang.en ? "Connected" : "Bağlı") : (Lang.en ? "Connect" : "Bağla");
-                                        clicked => { root.go-spotify(); }
+                    if Prefs.section == 0 && !root.fonts: VerticalLayout {
+                        SegLine {
+                            focus-in(t, h) => { root.reveal(t, h); }
+                            text: Lang.en ? "Theme" : "Tema";
+                            items: Lang.en ? ["Auto", "Dark", "Light"] : ["Otomatik", "Koyu", "Açık"];
+                            sel: Prefs.theme;
+                            chosen(i) => { Prefs.choose("theme", i); }
+                        }
+                        SetRule { }
+                        HorizontalLayout {
+                            min-height: 31px;
+                            Text { text: Lang.en ? "Accent colour" : "Vurgu rengi"; color: Theme.txt; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                            VerticalLayout {
+                                alignment: center;
+                                HorizontalLayout {
+                                    AccentDot {
+                                        name: Lang.en ? "As in Windows" : "Windows’taki gibi";
+                                        icon: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z";
+                                        on: Prefs.accent == 0;
+                                        clicked => { Prefs.choose("accent", 0); }
+                                        focus-in(t, h) => { root.reveal(t, h); }
+                                    }
+                                    AccentDot {
+                                        name: Lang.en ? "From the wallpaper" : "Duvar kâğıdından";
+                                        icon: "M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM3 16l5-5 5 5 3-3 5 5";
+                                        on: Prefs.accent == 1;
+                                        clicked => { Prefs.choose("accent", 1); }
+                                        focus-in(t, h) => { root.reveal(t, h); }
+                                    }
+                                    for c[i] in Prefs.accents: AccentDot {
+                                        name: Lang.en
+                                            ? ["Orange", "Yellow", "Green", "Teal", "Blue", "Purple", "Pink", "Coral"][i]
+                                            : ["Turuncu", "Sarı", "Yeşil", "Turkuaz", "Mavi", "Mor", "Pembe", "Mercan"][i];
+                                        fill: c;
+                                        on: Prefs.accent == i + 2;
+                                        clicked => { Prefs.choose("accent", i + 2); }
+                                        focus-in(t, h) => { root.reveal(t, h); }
+                                    }
+                                    AccentDot {
+                                        name: Lang.en ? "Your own colour" : "Kendi rengin";
+                                        fill: Prefs.own-accent;
+                                        icon: self.on ? "" : "M12 5v14M5 12h14";
+                                        on: Prefs.accent == -1;
+                                        clicked => { Prefs.own-accent-pick(); }
+                                        focus-in(t, h) => { root.reveal(t, h); }
                                     }
                                 }
                             }
-                            SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; tip: Lang.en ? "A soft light in the cover’s colour pulses under the closed island with the song’s bass; no sound is recorded" : "Çalan şarkının baslarıyla kapalı hapın altında kapak renginde hafif bir ışık atar; ses kaydedilmez"; text: Lang.en ? "Bass glow" : "Bas dalgası"; on: Prefs.bass; toggled => { Prefs.toggle("bass"); } }
-                            SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; text: Lang.en ? "Start with Windows" : "Başlangıçta aç"; on: Prefs.login; toggled => { Prefs.toggle("login"); } }
-                            SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; tip: Lang.en ? "Hides the island while a game or video is full screen" : "Oyun veya video tam ekrandayken adayı gizler"; text: Lang.en ? "Hide in full screen" : "Tam ekranda gizle"; on: Prefs.hide-fullscreen; toggled => { Prefs.toggle("hideFullscreen"); } }
-                            SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; tip: Lang.en ? "Shows Windows notifications on the island (they never leave this PC)" : "Windows bildirimlerini adada gösterir (içerik bilgisayardan çıkmaz)"; text: Lang.en ? "Show notifications" : "Bildirimleri göster"; on: Prefs.notifs; toggled => { Prefs.toggle("notifs"); } }
-                            SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; tip: Lang.en ? "Nesos goes quiet when Do not disturb / Focus is on in Windows" : "Windows'ta Rahatsız etme / Odak açıldığında Nesos da sessize geçer"; text: Lang.en ? "Follow Windows’ do not disturb" : "Windows'un rahatsız etme modunu izle"; on: Prefs.dnd-win; toggled => { Prefs.toggle("dndWin"); } }
-                            SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; text: Lang.en ? "Volume / brightness indicator" : "Ses / parlaklık göstergesi"; on: Prefs.osd; toggled => { Prefs.toggle("osd"); } }
-                            SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; tip: Lang.en ? "The media card stays on the right of the main page; when off it sits on the pages like other tiles" : "Medya kartı ana ekranın sağında sabit durur; kapalıyken diğer kutular gibi sayfalarda yer alır"; text: Lang.en ? "Pin media to the right" : "Medyayı sağa sabitle"; on: Prefs.media-pin; toggled => { Prefs.toggle("mediaPin"); } }
-                            SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; tip: Lang.en ? "Downloads a new version from GitHub in the background and installs it when the app closes" : "Yeni sürümü GitHub'dan arka planda indirir, uygulama kapanınca kurar"; text: Lang.en ? "Update automatically" : "Otomatik güncelle"; on: Prefs.auto-update; toggled => { Prefs.toggle("autoUpdate"); } }
-                            SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; text: Lang.en ? "Show the timer on the island" : "Zamanlayıcıyı adada göster"; on: Prefs.timer-pill; toggled => { Prefs.toggle("timerPill"); } }
-                            SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; tip: Lang.en ? "Ctrl+Alt+M opens a new note from anywhere" : "Her yerden Ctrl+Alt+M ile Notlar'da yeni bir not açar"; text: Lang.en ? "Quick note key (Ctrl+Alt+M)" : "Hızlı not kısayolu (Ctrl+Alt+M)"; on: Prefs.quick-note-key; toggled => { Prefs.toggle("quickNoteKey"); } }
-                            SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; tip: Lang.en ? "Open apps, calculate, set timers and reminders, take notes: Ctrl+Alt+K from anywhere" : "Uygulama aç, hesapla, zamanlayıcı kur, hatırlat, not al: her yerden Ctrl+Alt+K"; text: Lang.en ? "Command bar (Ctrl+Alt+K)" : "Komut çubuğu (Ctrl+Alt+K)"; on: Prefs.command-key; toggled => { Prefs.toggle("commandKey"); } }
-                            if Prefs.smooth-here: Rectangle { height: 8px; }
-                            if Prefs.smooth-here: Lb { text: "SMOOTH"; }
-                            if Prefs.smooth-here: Rectangle { height: 4px; }
-                            if Prefs.smooth-here: SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; tip: Lang.en ? "Theme, accent, transparency, size and motion come from Smooth’s settings" : "Tema, vurgu rengi, saydamlık, boyut ve hareket Smooth'un ayarlarından okunur"; text: Lang.en ? "Take the look from Smooth" : "Görünümü Smooth’tan al"; on: Prefs.smooth-look; toggled => { Prefs.toggle("smoothLook"); } }
-                            if Prefs.smooth-here: SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; tip: Lang.en ? "Nesos goes quiet when Smooth’s do not disturb is on" : "Smooth'ta rahatsız etme açıldığında Nesos da sessize geçer"; text: Lang.en ? "Follow Smooth’s do not disturb" : "Smooth’un rahatsız etme modunu izle"; on: Prefs.smooth-dnd; toggled => { Prefs.toggle("smoothDnd"); } }
-                            if Prefs.smooth-here: SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; tip: Lang.en ? "Smooth shows the volume while it runs; turn this on for the island to show it too" : "Smooth açıkken ses seviyesini o gösterir; bunu açarsan ada da gösterir"; text: Lang.en ? "Volume on the island too" : "Ses göstergesi adada da çıksın"; on: Prefs.smooth-osd; toggled => { Prefs.toggle("smoothOsd"); } }
-                            if Prefs.smooth-here: SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; tip: Lang.en ? "When off, notifications show only in Smooth; Nesos still keeps the history" : "Kapalıyken bildirimler yalnızca Smooth'ta çıkar; geçmişi Nesos yine tutar"; text: Lang.en ? "Notifications on the island too" : "Bildirimler adada da çıksın"; on: Prefs.smooth-notifs; toggled => { Prefs.toggle("smoothNotifs"); } }
-                            if Prefs.smooth-here: SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 30px; tip: Lang.en ? "When off, a new screenshot shows only in Smooth" : "Kapalıyken yeni ekran görüntüsü yalnızca Smooth'ta çıkar"; text: Lang.en ? "Screenshots on the island too" : "Ekran görüntüsü adada da çıksın"; on: Prefs.smooth-shots; toggled => { Prefs.toggle("smoothShots"); } }
                         }
+                        SetRule { }
+                        HorizontalLayout {
+                            min-height: 31px;
+                            spacing: 6px;
+                            Text { text: Lang.en ? "Typeface" : "Yazı tipi"; color: Theme.txt; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                            VerticalLayout {
+                                alignment: center;
+                                Btn {
+                                    height: 26px;
+                                    radius: 13px;
+                                    text: Prefs.font == "" ? "Segoe UI" : Prefs.font;
+                                    clicked => { root.show-fonts(true); }
+                                }
+                            }
+                        }
+                        SetRule { }
+                        SegLine {
+                            focus-in(t, h) => { root.reveal(t, h); }
+                            text: Lang.en ? "Shape" : "Görünüm şekli";
+                            items: Lang.en ? ["Notch", "Capsule"] : ["Çentik", "Kapsül"];
+                            sel: Prefs.shape;
+                            chosen(i) => { Prefs.choose("shape", i); }
+                        }
+                        SetRule { }
+                        SegLine {
+                            focus-in(t, h) => { root.reveal(t, h); }
+                            text: Lang.en ? "Size" : "Boyut";
+                            items: Lang.en ? ["88%", "100%", "114%", "130%"] : ["%88", "%100", "%114", "%130"];
+                            sel: Prefs.island-size;
+                            chosen(i) => { Prefs.choose("islandSize", i); }
+                        }
+                        SetRule { }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            SegLine {
+                                horizontal-stretch: 1;
+                                focus-in(t, h) => { root.reveal(t, h); }
+                                text: Lang.en ? "Motion" : "Hareket";
+                                items: Lang.en ? ["Springy", "Calm"] : ["Esnek", "Sakin"];
+                                sel: Prefs.motion-style;
+                                chosen(i) => { Prefs.choose("motionStyle", i); }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                Seg {
+                                    pad: 14px;
+                                    items: Lang.en ? ["Slow", "Normal", "Fast"] : ["Yavaş", "Normal", "Hızlı"];
+                                    sel: Prefs.motion-speed;
+                                    chosen(i) => { Prefs.choose("motionSpeed", i); }
+                                    focus-in => { root.reveal(self.absolute-position.y, self.height); }
+                                }
+                            }
+                        }
+                    }
+                    if Prefs.section == 1: VerticalLayout {
+                        SegLine {
+                            focus-in(t, h) => { root.reveal(t, h); }
+                            text: Lang.en ? "Background" : "Arka plan";
+                            items: Lang.en ? ["Live glass", "Wallpaper", "Solid"] : ["Canlı cam", "Duvar kâğıdı", "Düz renk"];
+                            sel: Prefs.see-through ? Prefs.glass : 2;
+                            chosen(i) => { Prefs.choose("glass", i); }
+                        }
+                        SetRule { }
+                        SliderLine {
+                            focus-in(t, h) => { root.reveal(t, h); }
+                            text: Lang.en ? "Transparency" : "Saydamlık";
+                            value: Prefs.transparency;
+                            enabled: Prefs.see-through && Prefs.glass != 2;
+                            set(v) => { Prefs.choose("transparency", v); }
+                        }
+                        SetRule { }
+                        SliderLine {
+                            focus-in(t, h) => { root.reveal(t, h); }
+                            text: Lang.en ? "Shadows" : "Gölgeler";
+                            value: Prefs.shadows;
+                            step: 5;
+                            set(v) => { Prefs.choose("shadows", v); }
+                        }
+                        SetRule { }
+                        SliderLine {
+                            focus-in(t, h) => { root.reveal(t, h); }
+                            text: Lang.en ? "Round corners" : "Köşe yuvarlaklığı";
+                            value: Prefs.corners;
+                            step: 5;
+                            set(v) => { Prefs.choose("corners", v); }
+                        }
+                        SetRule { }
+                        SegLine {
+                            focus-in(t, h) => { root.reveal(t, h); }
+                            text: Lang.en ? "Border" : "Kenarlık";
+                            items: Lang.en ? ["Off", "Normal", "Clearer"] : ["Kapalı", "Normal", "Belirgin"];
+                            sel: Prefs.border;
+                            chosen(i) => { Prefs.choose("border", i); }
+                        }
+                    }
+                    if Prefs.section == 2: VerticalLayout {
+                        SegLine {
+                            focus-in(t, h) => { root.reveal(t, h); }
+                            text: Lang.en ? "Position" : "Konum";
+                            items: Lang.en ? ["Left", "Centre", "Right"] : ["Sol", "Orta", "Sağ"];
+                            sel: Prefs.position;
+                            chosen(i) => { Prefs.choose("position", i); }
+                        }
+                        SetRule { }
+                        SliderLine {
+                            focus-in(t, h) => { root.reveal(t, h); }
+                            text: Lang.en ? "Capsule’s distance from the edge" : "Kapsülün kenardan uzaklığı";
+                            value: Prefs.distance;
+                            max: 24;
+                            key-step: 1;
+                            shown: Prefs.distance + " px";
+                            enabled: Prefs.shape == 1;
+                            set(v) => { Prefs.choose("distance", v); }
+                        }
+                        SetRule { }
+                        SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 31px; text: Lang.en ? "Open on hover" : "Üzerine gelince aç"; on: Prefs.hover-open; toggled => { Prefs.toggle("hoverOpen"); } }
+                        SetRule { }
+                        SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 31px; text: Lang.en ? "Always on top" : "Her zaman üstte"; on: Prefs.on-top; toggled => { Prefs.toggle("onTop"); } }
+                        SetRule { }
+                        SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 31px; tip: Lang.en ? "Hides the island while a game or video is full screen" : "Oyun veya video tam ekrandayken adayı gizler"; text: Lang.en ? "Hide in full screen" : "Tam ekranda gizle"; on: Prefs.hide-fullscreen; toggled => { Prefs.toggle("hideFullscreen"); } }
+                        SetRule { }
+                        SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 31px; tip: Lang.en ? "The weather now, left on the main page (Open-Meteo)" : "Ana ekranın solunda o anki hava durumu (Open-Meteo)"; text: Lang.en ? "Weather card" : "Hava durumu kartı"; on: Prefs.weather; toggled => { Prefs.toggle("weather"); } }
+                        SetRule { }
+                        SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 31px; text: Lang.en ? "Show the timer on the island" : "Zamanlayıcıyı adada göster"; on: Prefs.timer-pill; toggled => { Prefs.toggle("timerPill"); } }
+                        if Claude.here: SetRule { }
+                        if Claude.here: SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 31px; tip: Lang.en ? "A bubble next to the island while Claude Code works: its state, permission requests and questions. This adds hooks to Claude’s settings file; turning it off removes them" : "Claude Code çalışırken adanın yanında bir balon: durumu, izin istekleri ve soruları. Bunun için Claude’un ayar dosyasına kanca eklenir, kapatınca silinir"; text: Lang.en ? "Claude status" : "Claude durumu"; on: Claude.enabled; toggled => { Claude.switch(); } }
+                    }
+                    if Prefs.section == 3: VerticalLayout {
+                        SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 31px; tip: Lang.en ? "On: shows the time and battery. Off: hides until the cursor reaches the top edge." : "Açıkken saat ve pil görünür. Kapalıyken imleç üst kenara gelene kadar gizlenir."; text: Lang.en ? "Always show" : "Her zaman göster"; on: Prefs.always-show; toggled => { Prefs.toggle("alwaysShow"); } }
+                        SetRule { }
+                        SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 31px; tip: Lang.en ? "With “Always show” off: a short line where the island is; it grows and turns yellow when a notification comes" : "“Her zaman göster” kapalıyken adanın yerini kısa bir çizgi gösterir; bildirim gelince uzar ve sararır"; text: Lang.en ? "Thin line while hidden" : "Gizliyken ince çizgi"; on: Prefs.hidden-line; toggled => { Prefs.toggle("hiddenLine"); } }
+                        SetRule { }
+                        SegLine {
+                            focus-in(t, h) => { root.reveal(t, h); }
+                            text: Lang.en ? "Clock" : "Saat";
+                            items: Lang.en ? ["24 hours", "12 hours"] : ["24 saat", "12 saat"];
+                            sel: Prefs.clock12 ? 1 : 0;
+                            chosen(i) => { if (i == 1) != Prefs.clock12 { Prefs.toggle("clock12"); } }
+                        }
+                        SetRule { }
+                        SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 31px; text: Lang.en ? "Show seconds" : "Saniyeyi göster"; on: Prefs.clock-seconds; toggled => { Prefs.toggle("clockSeconds"); } }
+                        SetRule { }
+                        SegLine {
+                            focus-in(t, h) => { root.reveal(t, h); }
+                            text: Lang.en ? "Date" : "Tarih";
+                            items: [Lang.en ? "Off" : "Kapalı", Prefs.date-short, Prefs.date-full];
+                            sel: Prefs.clock-date;
+                            chosen(i) => { Prefs.choose("clockDate", i); }
+                        }
+                        SetRule { }
+                        SegLine {
+                            focus-in(t, h) => { root.reveal(t, h); }
+                            text: Lang.en ? "Battery percentage" : "Pil yüzdesi";
+                            items: Lang.en ? ["Always", "When low", "Never"] : ["Her zaman", "Azalınca", "Hiç"];
+                            sel: Prefs.battery-number;
+                            chosen(i) => { Prefs.choose("batteryNumber", i); }
+                        }
+                        SetRule { }
+                        SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 31px; tip: Lang.en ? "The closed island’s edge fills as the song goes on" : "Şarkı ilerledikçe kapalı adanın kenarı dolar"; text: Lang.en ? "Song’s progress on the edge" : "Şarkının ilerlemesi kenarda"; on: Prefs.song-line; toggled => { Prefs.toggle("songLine"); } }
+                        SetRule { }
+                        // What the bubble beside the resting island shows.
+                        HorizontalLayout {
+                            min-height: 31px;
+                            spacing: 6px;
+                            Text {
+                                text: Lang.en ? "Bubble beside it" : "Yanındaki baloncuk";
+                                color: Theme.txt;
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                                overflow: elide;
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                Field {
+                                    width: 124px;
+                                    height: 28px;
+                                    placeholder: Lang.en ? "Your words" : "Kendi yazın";
+                                    init => { self.text = Prefs.rest-text; }
+                                    edited(t) => { Prefs.rest-words(t); }
+                                    changed focused => { if self.focused { root.reveal(self.absolute-position.y, self.height); } }
+                                }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                Chip { width: 54px; text: Lang.en ? "Date" : "Tarih"; on: Prefs.rest-date; clicked => { Prefs.toggle("restDate"); } }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                Chip { width: Lang.en ? 68px : 54px; text: Lang.en ? "Weather" : "Hava"; on: Prefs.rest-weather; clicked => { Prefs.toggle("restWeather"); } }
+                            }
+                        }
+                    }
+                    if Prefs.section == 4: VerticalLayout {
+                        SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 31px; text: Lang.en ? "Show the playing song" : "Çalan şarkıyı göster"; on: Prefs.mini; toggled => { Prefs.toggle("mini"); } }
+                        SetRule { }
+                        SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 31px; tip: Lang.en ? "On the closed island a song’s name that does not fit slides past" : "Kapalı adaya sığmayan şarkı adı kayarak okunur"; text: Lang.en ? "Scroll long titles" : "Uzun başlıkları kaydır"; on: Prefs.marquee; toggled => { Prefs.toggle("marquee"); } }
+                        SetRule { }
+                        SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 31px; tip: Lang.en ? "The sound bars and the bass glow; when off they take the accent colour" : "Ses çubukları ve bas dalgası; kapalıyken vurgu rengini alırlar"; text: Lang.en ? "Colour from the album cover" : "Rengi albüm kapağından al"; on: Prefs.album-colour; toggled => { Prefs.toggle("albumColour"); } }
+                        SetRule { }
+                        SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 31px; tip: Lang.en ? "The media card stays on the right of the main page; when off it sits on the pages like other tiles" : "Medya kartı ana ekranın sağında sabit durur; kapalıyken diğer kutular gibi sayfalarda yer alır"; text: Lang.en ? "Pin media to the right" : "Medyayı sağa sabitle"; on: Prefs.media-pin; toggled => { Prefs.toggle("mediaPin"); } }
+                        SetRule { }
+                        SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 31px; tip: Lang.en ? "The song’s name and artist are sent to lrclib.net" : "Şarkı adı ve sanatçı lrclib.net'e gönderilir"; text: Lang.en ? "Synced lyrics" : "Senkron şarkı sözleri"; on: Prefs.lyrics; toggled => { Prefs.toggle("lyrics"); } }
+                        SetRule { }
+                        SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 31px; tip: Lang.en ? "A soft light in the cover’s colour pulses under the closed island with the song’s bass; no sound is recorded" : "Çalan şarkının baslarıyla kapalı hapın altında kapak renginde hafif bir ışık atar; ses kaydedilmez"; text: Lang.en ? "Bass glow" : "Bas dalgası"; on: Prefs.bass; toggled => { Prefs.toggle("bass"); } }
+                        SetRule { }
+                        HorizontalLayout {
+                            min-height: 31px;
+                            spacing: 6px;
+                            Text { text: Lang.en ? "Song search on Spotify" : "Spotify’da şarkı arama"; color: Theme.txt; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                            VerticalLayout {
+                                alignment: center;
+                                Btn {
+                                    height: 26px;
+                                    radius: 13px;
+                                    text: Song.linked ? (Lang.en ? "Connected" : "Bağlı") : (Lang.en ? "Connect" : "Bağla");
+                                    clicked => { root.go-spotify(); }
+                                }
+                            }
+                        }
+                        SetRule { }
+                        SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 31px; text: Lang.en ? "Volume / brightness indicator" : "Ses / parlaklık göstergesi"; on: Prefs.osd; toggled => { Prefs.toggle("osd"); } }
+                    }
+                    if Prefs.section == 5: VerticalLayout {
+                        SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 31px; tip: Lang.en ? "Shows Windows notifications on the island (they never leave this PC)" : "Windows bildirimlerini adada gösterir (içerik bilgisayardan çıkmaz)"; text: Lang.en ? "Show notifications" : "Bildirimleri göster"; on: Prefs.notifs; toggled => { Prefs.toggle("notifs"); } }
+                        SetRule { }
+                        SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 31px; tip: Lang.en ? "Nesos goes quiet when Do not disturb / Focus is on in Windows" : "Windows'ta Rahatsız etme / Odak açıldığında Nesos da sessize geçer"; text: Lang.en ? "Follow Windows’ do not disturb" : "Windows'un rahatsız etme modunu izle"; on: Prefs.dnd-win; toggled => { Prefs.toggle("dndWin"); } }
+                        SetRule { }
+                        SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 31px; tip: Lang.en ? "A short note on the island when something is copied (never what it is)" : "Bir şey kopyalandığında adada kısa bir not (içerik gösterilmez)"; text: Lang.en ? "Copy notice" : "Kopyalama bildirimi"; on: Prefs.copy-note; toggled => { Prefs.toggle("copyNote"); } }
+                        SetRule { }
+                        SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 31px; tip: Lang.en ? "One button on the island for a copied date, price, link, colour or foreign text" : "Kopyalanan tarih, fiyat, bağlantı, renk ya da yabancı metin için adada tek düğme"; text: Lang.en ? "Smart copy" : "Akıllı kopya"; on: Prefs.smart-copy; toggled => { Prefs.toggle("smartCopy"); } }
+                        SetRule { }
+                        SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 31px; tip: Lang.en ? "A preview on the island after Win+Shift+S: get the text, keep it on the shelf, send it to the phone, drag it" : "Win+Shift+S ile ekran görüntüsü alınca adada önizleme: metni çıkar, rafa ekle, telefona gönder, sürükle"; text: Lang.en ? "Screenshot shortcuts" : "Ekran görüntüsü kısayolları"; on: Prefs.shot-island; toggled => { Prefs.toggle("shotIsland"); } }
+                        SetRule { }
+                        SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 31px; tip: Lang.en ? "Files arriving in Downloads and copies in Explorer" : "İndirilenler klasörüne inen dosyalar ve Gezgin'deki kopyalamalar"; text: Lang.en ? "Download and copy progress" : "İndirme ve kopyalama ilerlemesi"; on: Prefs.progress; toggled => { Prefs.toggle("progress"); } }
+                        SetRule { }
+                        SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 31px; tip: Lang.en ? "Its name and battery when Bluetooth headphones connect" : "Bluetooth kulaklık bağlanınca adı ve pil seviyesi"; text: Lang.en ? "Bluetooth headphone info" : "Bluetooth kulaklık bilgisi"; on: Prefs.bt-info; toggled => { Prefs.toggle("btInfo"); } }
+                        SetRule { }
+                        SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 31px; tip: Lang.en ? "A green/orange dot while an app uses the camera or the microphone" : "Bir uygulama kamerayı ya da mikrofonu kullanırken adada yeşil/turuncu nokta"; text: Lang.en ? "Camera and microphone dot" : "Kamera ve mikrofon göstergesi"; on: Prefs.privacy; toggled => { Prefs.toggle("privacy"); } }
+                    }
+                    if Prefs.section == 6: VerticalLayout {
+                        SegLine {
+                            focus-in(t, h) => { root.reveal(t, h); }
+                            text: Lang.en ? "Language" : "Dil";
+                            // (a language is called what it calls itself)
+                            items: [Lang.en ? "System" : "Sistem", "Türkçe", "English"];
+                            sel: Prefs.language;
+                            chosen(i) => { Prefs.choose("language", i); }
+                        }
+                        SetRule { }
+                        SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 31px; text: Lang.en ? "Start with Windows" : "Başlangıçta aç"; on: Prefs.login; toggled => { Prefs.toggle("login"); } }
+                        SetRule { }
+                        SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 31px; tip: Lang.en ? "Downloads a new version from GitHub in the background and installs it when the app closes" : "Yeni sürümü GitHub'dan arka planda indirir, uygulama kapanınca kurar"; text: Lang.en ? "Update automatically" : "Otomatik güncelle"; on: Prefs.auto-update; toggled => { Prefs.toggle("autoUpdate"); } }
+                        if Prefs.smooth-here: SetRule { }
+                        if Prefs.smooth-here: Text { height: 30px; text: Lang.en ? "While Smooth runs" : "Smooth açıkken"; color: Theme.sub; font-size: 12.5px; vertical-alignment: center; }
+                        if Prefs.smooth-here: SetRule { }
+                        if Prefs.smooth-here: SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 31px; tip: Lang.en ? "Nesos goes quiet when Smooth’s do not disturb is on" : "Smooth'ta rahatsız etme açıldığında Nesos da sessize geçer"; text: Lang.en ? "Follow Smooth’s do not disturb" : "Smooth’un rahatsız etme modunu izle"; on: Prefs.smooth-dnd; toggled => { Prefs.toggle("smoothDnd"); } }
+                        if Prefs.smooth-here: SetRule { }
+                        if Prefs.smooth-here: SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 31px; tip: Lang.en ? "Smooth shows the volume while it runs; turn this on for the island to show it too" : "Smooth açıkken ses seviyesini o gösterir; bunu açarsan ada da gösterir"; text: Lang.en ? "Volume on the island too" : "Ses göstergesi adada da çıksın"; on: Prefs.smooth-osd; toggled => { Prefs.toggle("smoothOsd"); } }
+                        if Prefs.smooth-here: SetRule { }
+                        if Prefs.smooth-here: SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 31px; tip: Lang.en ? "When off, notifications show only in Smooth; Nesos still keeps the history" : "Kapalıyken bildirimler yalnızca Smooth'ta çıkar; geçmişi Nesos yine tutar"; text: Lang.en ? "Notifications on the island too" : "Bildirimler adada da çıksın"; on: Prefs.smooth-notifs; toggled => { Prefs.toggle("smoothNotifs"); } }
+                        if Prefs.smooth-here: SetRule { }
+                        if Prefs.smooth-here: SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 31px; tip: Lang.en ? "When off, a new screenshot shows only in Smooth" : "Kapalıyken yeni ekran görüntüsü yalnızca Smooth'ta çıkar"; text: Lang.en ? "Screenshots on the island too" : "Ekran görüntüsü adada da çıksın"; on: Prefs.smooth-shots; toggled => { Prefs.toggle("smoothShots"); } }
+                    }
+                    if Prefs.section == 7: VerticalLayout {
+                        Text {
+                            height: 26px;
+                            text: Lang.en ? "Ctrl + Alt + the letter, from anywhere" : "Ctrl + Alt + harf, her yerden çalışır";
+                            color: Theme.sub;
+                            font-size: 12.5px;
+                            vertical-alignment: center;
+                        }
+                        SetRule { }
+                        // Two columns, read downwards.
+                        Rectangle {
+                            height: 6 * 31px;
+                            for r[i] in Prefs.keys: KeyLine {
+                                x: i < 6 ? 0px : parent.width / 2 + 8px;
+                                y: Math.mod(i, 6) * 31px;
+                                width: parent.width / 2 - 8px;
+                                height: 31px;
+                                r: r;
+                                focus-in(t, h) => { root.reveal(t, h); }
+                            }
+                        }
+                        SetRule { }
+                        SwitchLine { focus-in(t, h) => { root.reveal(t, h); } min-height: 31px; text: Lang.en ? "Wheel over the closed island changes the volume" : "Kapalı ada üstünde tekerlek sesi değiştirir"; on: Prefs.wheel-volume; toggled => { Prefs.toggle("wheelVolume"); } }
                     }
                 }
             }
-            // .sbtns
-            SetBox {
-                HorizontalLayout {
-                    padding: 6px;
-                    spacing: 6px;
-                    SetBtn {
-                        horizontal-stretch: 1;
-                        text: Lang.en ? "Edit tiles" : "Kutuları düzenle";
-                        icon: "M5 3h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM15 3h4a2 2 0 0 1 2 2v1a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM15 10h4a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2zM5 13h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2z";
-                        clicked => { Edit.start(); }
-                    }
-                    SetBtn {
-                        horizontal-stretch: 1;
-                        text: Lang.en ? "Reset the layout" : "Düzeni sıfırla";
-                        icon: Ic.undo;
-                        clicked => { Prefs.reset-layout(); }
-                    }
-                    SetBtn {
-                        horizontal-stretch: 1;
-                        text: Lang.en ? "Clear the clipboard" : "Panoyu temizle";
-                        icon: "M7 20h13M5 16l9-11 6 5-8 10H8z";
-                        clicked => { Prefs.clear-clips(); }
-                    }
-                    SetBtn {
-                        horizontal-stretch: 1;
-                        text: Lang.en ? "Quit" : "Çıkış";
-                        icon: "M12 3v9M6.5 6.5a7.5 7.5 0 1 0 11 0";
-                        warn: true;
-                        clicked => { Prefs.quit(); }
-                    }
-                }
+        }
+        HorizontalLayout {
+            y: root.height - self.height;
+            height: 30px;
+            alignment: end;
+            spacing: 8px;
+            CornerBtn {
+                text: Lang.en ? "Edit tiles" : "Kutuları düzenle";
+                icon: "M5 3h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM15 3h4a2 2 0 0 1 2 2v1a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM15 10h4a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2zM5 13h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2z";
+                clicked => { Edit.start(); }
+            }
+            CornerBtn {
+                text: Lang.en ? "Reset the layout" : "Düzeni sıfırla";
+                ask: Lang.en ? "Reset the layout?" : "Düzen sıfırlansın mı?";
+                icon: Ic.undo;
+                clicked => { Prefs.reset-layout(); }
+            }
+            CornerBtn {
+                text: Lang.en ? "Clear the clipboard" : "Panoyu temizle";
+                ask: Lang.en ? "Clear the clipboard?" : "Pano temizlensin mi?";
+                icon: "M7 20h13M5 16l9-11 6 5-8 10H8z";
+                clicked => { Prefs.clear-clips(); }
+            }
+            CornerBtn {
+                text: Lang.en ? "Quit" : "Çıkış";
+                icon: "M12 3v9M6.5 6.5a7.5 7.5 0 1 0 11 0";
+                warn: true;
+                clicked => { Prefs.quit(); }
             }
         }
     }
@@ -8882,6 +10846,8 @@ slint::slint! {
         callback hide(string);
         // From the tray onto the page in view.
         callback add(string, int);
+        // The narrowest a tile can be made, in cells (every tile can be one cell high).
+        pure callback least-w(string) -> int;
         // A resize handle moved: try (w, h); returns whether the page still fits.
         callback preview(string, int, int) -> bool;
         callback resize(string, int, int);
@@ -8983,7 +10949,7 @@ slint::slint! {
         }
         function try-size(px: length, py: length, ax: int) {
             // ax: 0 = right edge, 1 = bottom edge, 2 = corner
-            let w = ax == 1 ? root.w0 : Math.max(1, Math.min(4, Math.round((root.w0 * Board.px + px - root.ax0) / Board.px)));
+            let w = ax == 1 ? root.w0 : Math.max(Edit.least-w(root.data.id), Math.min(4, Math.round((root.w0 * Board.px + px - root.ax0) / Board.px)));
             let h = ax == 0 ? root.h0 : Math.max(1, Math.min(3, Math.round((root.h0 * Board.py + py - root.ay0) / Board.py)));
             if w != root.cw || h != root.ch {
                 root.cw = w;
@@ -9380,16 +11346,43 @@ slint::slint! {
 
         if !root.any: Rectangle {
             border-radius: Theme.r-card;
-            border-width: 1.5px;
-            border-color: Shelf.over ? Theme.accent : Theme.faint;
-            background: Shelf.over ? Theme.tile : transparent;
-            animate border-color, background { duration: Theme.d-touch; easing: Ease.touch; }
-            Text {
-                text: Lang.en ? "Drop files here to keep them at hand" : "Dosyaları el altında tutmak için buraya bırak";
-                color: Theme.dim;
-                font-size: 12.5px;
-                horizontal-alignment: center;
-                vertical-alignment: center;
+            background: Shelf.over ? Theme.accent.with-alpha(0.08) : Theme.tile;
+            animate background { duration: Theme.d-touch; easing: Ease.touch; }
+            // a dashed frame says "drop it here"; Slint has no dashes, so they are drawn
+            Path {
+                property <float> w: parent.width / 1px - 16;
+                property <float> h: parent.height / 1px - 16;
+                x: 8px;
+                y: 8px;
+                width: self.w * 1px;
+                height: self.h * 1px;
+                viewbox-width: self.w;
+                viewbox-height: self.h;
+                // Opaque: parts of a path can be painted twice, and a see-through colour shows it.
+                stroke: Shelf.over ? Theme.accent : Theme.dark ? rgb(62, 63, 66) : rgb(202, 203, 207);
+                stroke-width: 1.5px;
+                fill: transparent;
+                commands: Shelf.dashes;
+                init => { Shelf.frame(self.w, self.h); }
+                // the page is still growing when it is made
+                changed w => { Shelf.frame(self.w, self.h); }
+                changed h => { Shelf.frame(self.w, self.h); }
+            }
+            Welcome {
+                icon: "M22 12h-6l-2 3h-4l-2-3H2M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z";
+                title: Lang.en ? "Drop files here" : "Dosyaları buraya bırak";
+                text: Lang.en ? "They wait here until you need them. Drag them back out into any window."
+                    : "Sürükleyip bıraktıkların, sen alana kadar burada durur. Başka pencereye geri sürüklersin.";
+                Btn {
+                    width: self.preferred-width;
+                    height: 30px;
+                    radius: 15px;
+                    primary: true;
+                    icon: Ic.folder;
+                    icon-size: 14px;
+                    text: Lang.en ? "Choose files" : "Dosya seç";
+                    clicked => { Shelf.browse(); }
+                }
             }
         }
 
@@ -10486,7 +12479,7 @@ slint::slint! {
         height: root.win-h;
         // Windows' own face, like Smooth's. Before Windows 11 it is missing and Slint falls back to
         // the system's (Segoe UI).
-        default-font-family: "Segoe UI Variable Text";
+        default-font-family: Theme.font == "" ? "Segoe UI Variable Text" : Theme.font;
         default-font-size: 13px;
 
         // Target state; flipping it starts the open/close animation.
@@ -10503,7 +12496,7 @@ slint::slint! {
             // the media page's position, time and lyric fill (app.js requestAnimationFrame loop)
             || (root.open && root.mounted && root.view == "media" && Media.has && Media.playing)
             // the mini pill's lyric line follows the song even with reduced motion (app.js 250 ms)
-            || (mini.shown && Media.playing && Lyr.live)
+            || (mini.shown && Media.playing && (Lyr.live || Media.edge))
             // a download's flowing bar on the closed island (.acbar.flow)
             || actv.flowing
             // Claude's ring
@@ -10538,6 +12531,8 @@ slint::slint! {
         in-out property <int> page: 0;
         in-out property <string> view: "";
         in-out property <string> view-title: "";
+        // the page that was opened with its shortcut (crate::keys)
+        in-out property <string> key-page;
         // counts the openings of a bar (crate::keys)
         in property <int> bar-seq;
         // what was typed before the bar's field had the keyboard
@@ -10560,8 +12555,12 @@ slint::slint! {
         in property <length> closed-h: 8px;
         in property <length> closed-r: 10px;
         in property <length> closed-top: 0px;
+        in property <length> open-top: 6px;
         in property <bool> capsule: false;
         in property <bool> tucked: false;
+        // settings.hiddenLine, and a notification came since the island was last opened
+        in property <bool> hidden-line: true;
+        in property <bool> line-news: false;
         // 0 idle, 1 info, 2 now playing, 3 notification, 5 screenshot, 6 banner,
         // 7 volume, 8 reminder, 9 offer for a copied text.
         in property <int> closed-mode: 0;
@@ -10570,6 +12569,14 @@ slint::slint! {
 
         // Info pill: clock, battery, Do Not Disturb.
         in property <string> clock: "";
+        in property <string> clock-date: "";
+        // The pill is as wide as its clock needs. Told, not asked for: right after the text is set the
+        // digits' cells are not there yet and the width reads too small.
+        property <float> clock-w: cbox.width / 1px;
+        callback clock-fit(float);
+        changed clock-w => { root.clock-fit(root.clock-w); }
+        // settings.batteryNumber: 0 always, 1 when low, 2 never
+        in property <int> bat-number: 0;
         in property <bool> bat-present: false;
         in property <int> bat-pct: 100;
         in property <bool> bat-charging: false;
@@ -10581,6 +12588,8 @@ slint::slint! {
         in property <int> osd-level: 0;
 
         callback open-requested();
+        // the wheel over the closed island, in px as Slint counts them (up is positive)
+        callback wheel(float);
         callback close-requested();
         // The shell's outline changed: x, y, width, height, top and bottom radius, opacity.
         callback shell-moved(length, length, length, length, length, length, float);
@@ -10590,8 +12599,10 @@ slint::slint! {
             bpan.moved();
             tbub.moved();
             tpan.moved();
+            rbub.moved();
         }
-        // The same for Claude's bubble (1) and its panel (2), the timer's (3) and its card (4).
+        // The same for Claude's bubble (1) and its panel (2), the timer's (3) and its card (4), and the
+        // resting island's (5).
         callback side-moved(int, length, length, length, length, length, length, float);
         // Where they end up, for the window region.
         out property <length> bub-w: bub.w;
@@ -10601,6 +12612,8 @@ slint::slint! {
         out property <length> bpan-h: bpan.h;
         out property <bool> tbub-on: tbub.on;
         out property <length> tbub-w: tbub.w;
+        out property <bool> rbub-on: rbub.on;
+        out property <length> rbub-w: rbub.w;
         out property <length> tpan-w: tpan.w;
         out property <length> tpan-h: tpan.h;
         callback side-fit();
@@ -10641,6 +12654,27 @@ slint::slint! {
             background: #00000001;
         }
 
+        // Where the hidden island is (settings.hiddenLine): short, and longer in yellow once there is
+        // something to see. Inside the strip that takes the cursor there anyway.
+        Rectangle {
+            property <bool> shown: root.hidden-line && root.tucked && !root.open;
+            width: root.line-news ? 96px : 28px;
+            height: 4px;
+            x: root.edge == 0 ? 12px + (122px - self.width) / 2
+                : root.edge == 2 ? root.width - 12px - (122px + self.width) / 2
+                : (root.win-w - self.width) / 2;
+            y: self.shown ? 3px : -4px;
+            opacity: self.shown ? 1 : 0;
+            visible: self.opacity > 0;
+            border-radius: 2px;
+            // Seen on white and on black alike.
+            background: root.line-news ? #fbbf24 : #ffffffd0;
+            border-width: 1phx;
+            border-color: #00000059;
+            animate width, y { duration: root.geo-dur; easing: Ease.open; }
+            animate opacity, background { duration: root.line-dur; }
+        }
+
         shell := Rectangle {
             // At rest its edges lie on whole pixels at any size, or the line on them would be a blur
             // over two (an even width, because the shell is centred).
@@ -10649,9 +12683,9 @@ slint::slint! {
             x: (root.edge == 0 ? 12px
                 : root.edge == 2 ? root.width - 12px - self.width
                 : (root.win-w - self.width) / 2);
-            // Closed: a notch is glued to the top edge, a capsule floats 6px below it. Open:
-            // margin-top 6px. Tucked: slides up out of sight (.tucked translateY).
-            y: root.open ? Math.round(6px / 1phx) * 1phx
+            // Closed: a notch is glued to the top edge, a capsule floats below it (settings.distance).
+            // Open: a notch's panel 6px below it, a capsule's where the capsule was. Tucked: slides up out of sight (.tucked translateY).
+            y: root.open ? Math.round(root.open-top / 1phx) * 1phx
                 : root.closed-top + (root.tucked ? (root.capsule ? -16px : -10px) : 0px);
             opacity: root.tucked && !root.open ? 0 : 1;
             animate opacity { duration: root.line-dur; }
@@ -10666,7 +12700,7 @@ slint::slint! {
                 duration: root.geo-dur;
                 easing: root.open ? Ease.open : Ease.close;
             }
-            property <length> closed-rr: min(root.closed-r, root.capsule ? self.height / 2 : self.height);
+            property <length> closed-rr: min(root.closed-r, root.capsule ? self.height / 2 : self.height) * Theme.round;
             property <length> top-r: Theme.r-panel * (1 - self.shut) + (root.capsule ? self.closed-rr : 0px) * self.shut;
             property <length> bot-r: Theme.r-panel * (1 - self.shut) + self.closed-rr * self.shut;
             // Like CSS, a radius never exceeds the side it sits on (half of it when both ends of
@@ -10695,7 +12729,7 @@ slint::slint! {
             // fills its region, so there is no room for one.
             drop-shadow-offset-y: 4px;
             drop-shadow-blur: 12px;
-            drop-shadow-color: Theme.glass || !root.open ? transparent : Theme.dark ? #0000008c : #0000004d;
+            drop-shadow-color: Theme.glass || !root.open ? transparent : Theme.shade(Theme.dark ? #0000008c : #0000004d);
             animate drop-shadow-color { duration: root.geo-dur; }
             clip: true;
             animate width, height {
@@ -10888,7 +12922,7 @@ slint::slint! {
                         }
                         // 9 + 26 + 8 + 14 = notif::island_width's 56 around the text
                         padding-left: 9px;
-                        padding-right: 14px;
+                        padding-right: Notifs.code != "" ? Notifs.code-w + 15px : 14px;
                         spacing: 8px;
                         VerticalLayout {
                             alignment: center;
@@ -10965,9 +12999,25 @@ slint::slint! {
                                 fill: #a78bfa;
                             }
                         }
-                        Num {
-                            text: root.clock;
-                            font-size: 11.5px;
+                        cbox := Rectangle {
+                            width: cn.preferred-width + (root.clock-date == "" ? 0px : 7px + cd.preferred-width);
+                            cn := Num {
+                                x: 0px;
+                                width: self.preferred-width;
+                                height: parent.height;
+                                text: root.clock;
+                                font-size: 11.5px;
+                            }
+                            cd := Text {
+                                x: cn.width + 7px;
+                                width: self.preferred-width;
+                                height: parent.height;
+                                visible: root.clock-date != "";
+                                text: root.clock-date;
+                                color: Theme.sub;
+                                font-size: 11.5px;
+                                vertical-alignment: center;
+                            }
                         }
                     }
 
@@ -11015,7 +13065,7 @@ slint::slint! {
                     // of percent + battery + bolt. Green while charging, red when low.
                     if root.bat-present: VerticalLayout {
                         alignment: center;
-                        Rectangle {
+                        bring := Rectangle {
                             property <float> f: root.bat-pct / 100;
                             animate f {
                                 duration: Theme.reduce-motion ? 1ms : 800ms;
@@ -11038,7 +13088,19 @@ slint::slint! {
                                 stroke: 2.6;
                                 tint: parent.tint;
                             }
+                            property <bool> number: root.bat-number == 0 || (root.bat-number == 1 && root.bat-low);
+                            // Without the number: what the ring is about.
+                            if !bring.number: Icon {
+                                x: 6px;
+                                y: 6px;
+                                width: 12px;
+                                height: 12px;
+                                d: root.bat-charging ? "M13 2 4 14h7l-1 8 9-12h-7z" : "M4 7h12a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2zM22 11v2";
+                                tint: parent.tint;
+                                weight: 2;
+                            }
                             Text {
+                                visible: bring.number;
                                 text: root.bat-pct;
                                 color: parent.tint;
                                 // "100" at 9.5px touched the stroke (C17)
@@ -11096,8 +13158,8 @@ slint::slint! {
                         property <length> over: line.preferred-width - self.width;
                         line := Text {
                             property <bool> lyric: Media.line != "";
-                            property <bool> slide: Media.marquee && mini.shown && box.over > 2px
-                                && !Theme.reduce-motion && !self.lyric;
+                            property <bool> slide: mini.shown && box.over > 2px
+                                && Media.marquee && !Theme.reduce-motion && !self.lyric;
                             // The slide starts over for every new line (app.js drops .marquee on
                             // a swap): a global phase showed a new track's title mid-slide.
                             property <duration> since;
@@ -11135,6 +13197,28 @@ slint::slint! {
                         }
                     }
                 }
+            }
+
+            // The song's progress along the pill's edge, over the glass's own line there. It goes and
+            // comes with the song's name (`xf`).
+            if Media.outline != "" && mini.visible: Path {
+                x: parent.cx;
+                width: parent.cw;
+                height: parent.ch;
+                opacity: mini.opacity * Math.abs(2 * self.k - 1);
+                property <float> k: Media.xf ? 1 : 0;
+                animate k { duration: Media.xdur; easing: ease-in-out; }
+                // Slint fits the box into the element less the stroke's width: less it here too, or
+                // the path would shrink away from the edge.
+                viewbox-x: 1;
+                viewbox-y: 1;
+                viewbox-width: self.width / 1px - 2;
+                viewbox-height: self.height / 1px - 2;
+                commands: Media.outline;
+                fill: transparent;
+                stroke: Media.bars;
+                stroke-width: 2px;
+                stroke-line-cap: round;
             }
 
             // ---------- closed: volume indicator (#osd) ----------
@@ -11344,6 +13428,37 @@ slint::slint! {
             // Closed: a click opens the panel (the only way in when "open on hover" is off).
             if !root.open: TouchArea {
                 clicked => { root.open-requested(); }
+                scroll-event(e) => {
+                    root.wheel(e.delta-y / 1px);
+                    accept
+                }
+            }
+
+            // ---------- closed: a notification's own button ----------
+            // After the TouchArea above: the button takes its click, one beside it opens the page.
+            Rectangle {
+                property <bool> shown: root.closed-mode == 3 && !root.open && Notifs.code != "";
+                x: parent.cx;
+                width: parent.cw;
+                height: parent.ch;
+                visible: self.opacity > 0;
+                opacity: self.shown ? 1 : 0;
+                animate opacity {
+                    duration: self.shown ? Theme.d-in : Theme.d-out;
+                    delay: self.shown ? Theme.d-out : 0ms;
+                }
+                Btn {
+                    x: parent.width - self.width - 8px;
+                    y: (parent.height - self.height) / 2;
+                    width: Notifs.code-w;
+                    height: 28px;
+                    radius: 14px;
+                    primary: true;
+                    icon: Notifs.call ? Ic.video : Ic.copy;
+                    icon-size: 13px;
+                    text: Notifs.code;
+                    clicked => { Notifs.take-code(); }
+                }
             }
 
             // ---------- closed: screenshot (#shotv) ----------
@@ -11590,9 +13705,13 @@ slint::slint! {
                     }
                     key-pressed(e) => {
                         if e.text == Key.Escape {
-                            if root.view == "notes" && Notes.editing {
-                                // the note's editor goes back to the card grid, not home
-                                Notes.back();
+                            if root.view == "notes" && Notes.typing {
+                                // out of the note first, home with the next one
+                                keys.focus();
+                            } else if root.view == "weather" && Wx.searching {
+                                Wx.stop-search();
+                            } else if root.view == "weather" && Wx.from >= 0 {
+                                Wx.choose(-1, -1);
                             } else if root.view == "calsrc" {
                                 root.view-title = (Lang.en ? "Calendar" : "Takvim");
                                 root.view = "calendar";
@@ -11602,7 +13721,7 @@ slint::slint! {
                             } else if root.view == "remcard" && Rem.editing {
                                 root.view-title = (Lang.en ? "Reminders" : "Hatırlatmalar");
                                 root.view = "remind";
-                            } else if root.view != "" {
+                            } else if root.view != "" && (root.view != root.key-page || root.pinned) {
                                 root.view = "";
                             } else {
                                 root.close-requested();
@@ -11982,12 +14101,9 @@ slint::slint! {
                                 IconButton {
                                     commands: "M19 12H5M11 6l-6 6 6 6";
                                     tooltip: Lang.en ? "Back" : "Geri";
-                                    // app.js: `go({ calsrc: 'calendar' }[name] || 'grid')`; the
-                                    // notes editor goes back to its card grid
+                                    // app.js: `go({ calsrc: 'calendar' }[name] || 'grid')`
                                     clicked => {
-                                        if root.view == "notes" && Notes.editing {
-                                            Notes.back();
-                                        } else if root.view == "calsrc" {
+                                        if root.view == "calsrc" {
                                             root.view-title = (Lang.en ? "Calendar" : "Takvim");
                                             root.view = "calendar";
                                         } else if root.view == "spotify" {
@@ -12029,14 +14145,83 @@ slint::slint! {
                                     chosen(i) => { Tmr.mode(i == 1); }
                                 }
                             }
-                            // vMon's .seg: which way the busiest apps are ranked
-                            if root.view == "monitor": VerticalLayout {
+                            // The place, which opens the city search, and "find my location"
+                            if root.view == "weather" && !Wx.searching: VerticalLayout {
                                 alignment: center;
-                                Seg {
-                                    items: Lang.en ? ["Processor", "Memory"] : ["İşlemci", "Bellek"];
-                                    sel: SysMon.by-mem ? 1 : 0;
-                                    chosen(i) => { SysMon.set-by(i == 1); }
+                                Btn {
+                                    height: 28px;
+                                    max-width: self.preferred-width;
+                                    radius: 14px;
+                                    text: Wx.place == "" ? (Lang.en ? "Choose a city" : "Şehir seç") : Wx.place;
+                                    icon: Ic.loc;
+                                    icon-size: 13px;
+                                    tooltip: Lang.en ? "Change the city" : "Şehri değiştir";
+                                    clicked => { Wx.searching = true; }
                                 }
+                            }
+                            if root.view == "weather" && Wx.searching: VerticalLayout {
+                                alignment: center;
+                                Field {
+                                    width: 230px;
+                                    height: 28px;
+                                    placeholder: Lang.en ? "Search a city" : "Şehir ara";
+                                    init => { self.focus-in(); }
+                                    edited(t) => { Wx.query(t); }
+                                    // Enter takes the first result.
+                                    accepted => { if Wx.res == 1 && Wx.places.length > 0 { Wx.pick(0); } }
+                                    key(e) => {
+                                        if e.text == Key.Escape {
+                                            Wx.stop-search();
+                                            keys.focus();
+                                            return accept;
+                                        }
+                                        reject
+                                    }
+                                }
+                            }
+                            if root.view == "weather": VerticalLayout {
+                                alignment: center;
+                                IconButton {
+                                    commands: "M12 2.500v3.500M12 18v3.500M2.500 12H6M18 12h3.500M18 12a6 6 0 1 1-12 0a6 6 0 1 1 12 0";
+                                    glyph: 15px;
+                                    tooltip: Lang.en ? "Find my location" : "Konumumu bul";
+                                    clicked => { Wx.stop-search(); Wx.auto(); }
+                                }
+                            }
+                            if root.view == "text": HorizontalLayout {
+                                spacing: 8px;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Btn {
+                                        height: 28px;
+                                        radius: 14px;
+                                        width: self.preferred-width;
+                                        icon: Ic.clip;
+                                        icon-size: 13px;
+                                        text: Lang.en ? "From clipboard" : "Panodan al";
+                                        clicked => { TextTool.paste(); }
+                                    }
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    Btn {
+                                        height: 28px;
+                                        radius: 14px;
+                                        primary: true;
+                                        width: self.preferred-width;
+                                        enabled: TextTool.has;
+                                        icon: Ic.copy;
+                                        icon-size: 13px;
+                                        text: Lang.en ? "Copy" : "Kopyala";
+                                        clicked => { TextTool.copy(); }
+                                    }
+                                }
+                            }
+                            if root.view == "fx": Text {
+                                text: Fx.src;
+                                color: Theme.sub;
+                                font-size: 12px;
+                                vertical-alignment: center;
                             }
                             if root.view == "qr": VerticalLayout {
                                 alignment: center;
@@ -12161,35 +14346,42 @@ slint::slint! {
                                     vertical-alignment: center;
                                 }
                             }
-                            // vNotes: new note, delete (a note with text asks for a second press).
-                            // Delete acts on the open note, so it is shown only in the editor.
-                            if root.view == "notes": HorizontalLayout {
-                                spacing: 4px;
+                            if root.view == "notes" && Notes.any: VerticalLayout {
+                                alignment: center;
+                                Btn {
+                                    height: 28px;
+                                    radius: 14px;
+                                    primary: true;
+                                    width: self.preferred-width;
+                                    icon: Ic.plus;
+                                    icon-size: 14px;
+                                    text: Lang.en ? "New note" : "Yeni not";
+                                    clicked => { Notes.add(); }
+                                }
+                            }
+                            if root.view == "clipboard" && Clips.any: HorizontalLayout {
+                                spacing: 6px;
+                                VerticalLayout {
+                                    alignment: center;
+                                    ClipSearch { by-key: root.key-page == "clipboard"; }
+                                }
                                 VerticalLayout {
                                     alignment: center;
                                     IconButton {
-                                        commands: Ic.plus;
-                                        tooltip: Lang.en ? "New note" : "Yeni not";
-                                        clicked => { Notes.add(); }
+                                        commands: "M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM14 4v16";
+                                        tooltip: Clips.preview ? (Lang.en ? "Hide the preview" : "Önizlemeyi kapat") : (Lang.en ? "Show the preview" : "Önizlemeyi aç");
+                                        on: Clips.preview;
+                                        on-color: Theme.ink;
+                                        clicked => { Clips.toggle-preview(); }
                                     }
                                 }
-                                if Notes.editing: VerticalLayout {
+                                VerticalLayout {
                                     alignment: center;
                                     IconButton {
                                         commands: Ic6.trash;
-                                        tooltip: Notes.arm ? (Lang.en ? "Press again to delete" : "Silmek için tekrar bas") : (Lang.en ? "Delete note" : "Notu sil");
-                                        on: Notes.arm;
-                                        on-color: Theme.err;
-                                        clicked => { Notes.remove(); }
+                                        tooltip: Lang.en ? "Clear everything not pinned" : "Sabitlenmemişleri temizle";
+                                        clicked => { Clips.clear(); }
                                     }
-                                }
-                            }
-                            if root.view == "clipboard": VerticalLayout {
-                                alignment: center;
-                                IconButton {
-                                    commands: Ic6.trash;
-                                    tooltip: Lang.en ? "Clear everything not pinned" : "Sabitlenmemişleri temizle";
-                                    clicked => { Clips.clear(); }
                                 }
                             }
                             // #pdir: the folder files from phones go to
@@ -12375,7 +14567,6 @@ slint::slint! {
                             y: 40px;
                             height: parent.height - 40px - 6px;
                             width: parent.width;
-                            left-editor => { keys.focus(); }
                         }
                         if root.view == "clipboard": ClipPage {
                             y: 40px;
@@ -12552,7 +14743,7 @@ slint::slint! {
             room: root.width;
             dx: root.shake-dx;
             h: root.side-h;
-            top: root.open ? 6px : root.closed-top;
+            top: root.open ? root.open-top : root.closed-top;
             w: Math.ceil((9px + 16px + 7px + (Tmr.kind == 2 ? td.preferred-width : tn.preferred-width) + 13px) / 1px) * 1px;
             island-open: root.open;
             geo-dur: root.geo-dur;
@@ -12610,7 +14801,7 @@ slint::slint! {
             next: root.edge == 2 ? shell.x - tbub.takes : shell.x + shell.width + tbub.takes;
             room: root.width;
             h: root.side-h;
-            top: root.open ? 6px : root.closed-top;
+            top: root.open ? root.open-top : root.closed-top;
             property <length> named: Claude.label == "" ? 0px : 7px + Math.min(bl.preferred-width, 190px);
             w: Claude.label == "" && Claude.over == 0 ? self.h
                 : Math.ceil((9px + 14px + self.named + (Claude.over > 0 ? 7px + 14px : 0px) + (Claude.label == "" ? 9px : 13px)) / 1px) * 1px;
@@ -12684,6 +14875,67 @@ slint::slint! {
             }
         }
 
+        // What the user wants to see while the island rests: date, weather and own words in one
+        // bubble, a thin line between them. Left of the island (user's choice), where it has the side for
+        // itself; at a screen edge last in the row, so its coming and going moves no other.
+        rbub := SideBubble {
+            property <length> dw: Rest.date == "" ? 0px : rd.preferred-width;
+            property <length> tw: Rest.temp == "" ? 0px : 16px + 5px + rt.preferred-width;
+            property <length> ww: Rest.words == "" ? 0px : Math.min(rw.preferred-width, 170px);
+            // 8 px on either side of a line
+            property <length> tx: 12px + (self.dw > 0px ? self.dw + 17px : 0px);
+            property <length> wx: self.tx + (self.tw > 0px ? self.tw + 17px : 0px);
+            // Not before the shell is nearly back to its size: following a closing panel's edge, it
+            // would come in from outside the window.
+            on: Rest.on && !root.open && shell.width < root.closed-w + 24px && self.dw + self.tw + self.ww > 0px;
+            left: root.edge != 0;
+            next: root.edge == 1 ? shell.x : root.edge == 2 ? bub.next - bub.takes : bub.next + bub.takes;
+            room: root.width;
+            h: root.side-h;
+            top: root.open ? root.open-top : root.closed-top;
+            w: Math.ceil(((self.ww > 0px ? self.wx + self.ww : self.tw > 0px ? self.tx + self.tw : 12px + self.dw) + 12px) / 1px) * 1px;
+            island-open: root.open;
+            geo-dur: root.geo-dur;
+            flat: root.capsule ? 0 : shell.shut;
+            plain: true;
+            name: Rest.date + (Rest.date != "" && Rest.temp + Rest.words != "" ? ", " : "")
+                + (Rest.temp == "" ? "" : Rest.temp + " " + Rest.cond) + (Rest.temp != "" && Rest.words != "" ? ", " : "") + Rest.words;
+            tap => { Rest.tap(self.dw > 0px && self.at < self.tx - 8px ? 1 : self.tw > 0px && self.at < self.wx - 8px ? 2 : 0); }
+            fit => { root.side-fit(); }
+            told(x, y, w, h, t, b, o) => { root.side-moved(5, x, y, w, h, t, b, o); }
+            rd := Text {
+                x: 12px;
+                width: self.preferred-width;
+                height: parent.height;
+                text: Rest.date;
+                color: Theme.txt;
+                font-size: 12.5px;
+                vertical-alignment: center;
+            }
+            Rectangle { x: Math.round((rbub.tx - 9px) / 1phx) * 1phx; y: (parent.height - 12px) / 2; width: 1phx; height: 12px; background: Theme.panel-line; visible: rbub.dw > 0px && rbub.tw + rbub.ww > 0px; }
+            Image { x: rbub.tx; y: (parent.height - 16px) / 2; width: 16px; height: 16px; source: Rest.icon; visible: rbub.tw > 0px; }
+            rt := Text {
+                x: rbub.tx + 21px;
+                width: self.preferred-width;
+                height: parent.height;
+                text: Rest.temp;
+                color: Theme.txt;
+                font-size: 12.5px;
+                vertical-alignment: center;
+            }
+            Rectangle { x: Math.round((rbub.wx - 9px) / 1phx) * 1phx; y: (parent.height - 12px) / 2; width: 1phx; height: 12px; background: Theme.panel-line; visible: rbub.tw > 0px && rbub.ww > 0px; }
+            rw := Text {
+                x: rbub.wx;
+                width: rbub.ww;
+                height: parent.height;
+                text: Rest.words;
+                color: Theme.txt;
+                font-size: 12.5px;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+
         // ---------- the tooltip balloon (Tip) ----------
         // Only over the open panel: hovering the closed pill opens the panel instead. Kept inside
         // the panel (6 px in from its edges) because the window region ends just outside it.
@@ -12742,7 +14994,7 @@ slint::slint! {
             background: Theme.dark ? #26262a : #ffffff;
             drop-shadow-offset-y: 2px;
             drop-shadow-blur: 8px;
-            drop-shadow-color: Theme.dark ? #00000080 : #00000033;
+            drop-shadow-color: Theme.shade(Theme.dark ? #00000080 : #00000033);
             tl := Text {
                 x: 8px;
                 y: 5px;
@@ -12765,13 +15017,13 @@ slint::slint! {
             opacity: root.toast-show ? 1 : 0;
             animate opacity { duration: Theme.d-touch; easing: Ease.touch; }
             visible: self.opacity > 0;
-            border-radius: 16px;
+            border-radius: 16px * Theme.round;
             background: Theme.panel-1;
             border-width: Theme.hair;
             border-color: Theme.panel-line;
             drop-shadow-offset-y: 4px;
             drop-shadow-blur: 12px;
-            drop-shadow-color: #00000059;
+            drop-shadow-color: Theme.shade(#00000059);
             tt := Text {
                 text: root.toast-text;
                 color: Theme.txt;
@@ -12915,19 +15167,19 @@ fn page_size(view: &str) -> Option<(f64, f64)> {
         "notifs" => (PAGE_MAX_W, PAGE_MAX_H),
         // 660 x 404: the display and the keys are a little shorter
         "calc" => (600.0, PAGE_MAX_H),
-        "text" => (PAGE_MAX_W, PAGE_TOP + 248.0),
+        "text" | "clipboard" => (PAGE_MAX_W, PAGE_TOP + 300.0),
         "pick" => (PAGE_MAX_W, PAGE_TOP + 184.0),
         // vTimer sets SIZES.timer = [680, 66 + 300] for both of its modes
         "timer" => (PAGE_MAX_W, PAGE_TOP + 300.0),
         // 740 x 66 + 396: the options scroll between the field and the buttons
         "qr" => (PAGE_MAX_W, PAGE_MAX_H),
         "weather" => (PAGE_MAX_W, PAGE_TOP + 300.0),
-        "fx" => (600.0, PAGE_TOP + 96.0),
+        "fx" => (PAGE_MAX_W, PAGE_TOP + 258.0),
         "translate" => (PAGE_MAX_W, PAGE_TOP + 300.0),
         "calendar" => (PAGE_MAX_W, PAGE_TOP + 286.0),
         // vSettings measured its content (646); here the two columns scroll above the buttons
         "settings" => (PAGE_MAX_W, prefs::PAGE_H),
-        "notes" => (PAGE_MAX_W, PAGE_TOP + 260.0),
+        "notes" => (PAGE_MAX_W, PAGE_TOP + 300.0),
         // .drop's 190 px minimum, a little tighter; more files scroll
         "shelf" => (PAGE_MAX_W, PAGE_TOP + 300.0),
         // vOcr 620 x 66 + 236: the text area is a little shorter
@@ -12944,10 +15196,10 @@ fn page_size(view: &str) -> Option<(f64, f64)> {
         _ => return None,
     })
 }
-/// Window height for a panel of logical base height `h`: 6 above, the panel (+6), 18 of
-/// shadow below. The home grid (180) gives the 210 of WIN_H.
-fn win_h_for(base_h: f64) -> f64 {
-    base_h + 6.0 + 6.0 + OPEN_BELOW
+/// Window height for a panel of logical base height `h`: `top` above (6 for a notch), the panel
+/// (+6), 18 of shadow below. The home grid (180) gives the 210 of WIN_H.
+fn win_h_for(top: f64, base_h: f64) -> f64 {
+    top + base_h + 6.0 + OPEN_BELOW
 }
 /// Decoded icons kept while the notifications page is open: 64 px RGBA is 16 KB each, so this
 /// caps the page's icons at ~0.75 MB. A history has far fewer distinct apps in practice (one icon
@@ -13008,6 +15260,23 @@ impl IconImg {
             slint::Image::from_rgba8(slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(&rgba, to, to))
         };
         IconImg { img: at(32.0), band: at(26.0), chip: at(16.0), color: notif::icon_color(&i.rgba, i.size) }
+    }
+}
+
+/// The button a notification brings along.
+enum Quick {
+    /// The code of a sign-in message, to copy.
+    Code(String),
+    /// The address of the call its event is about.
+    Call(String),
+}
+
+impl Quick {
+    fn label(self) -> String {
+        match self {
+            Quick::Code(code) => code,
+            Quick::Call(_) => say!("Katıl", "Join").into(),
+        }
     }
 }
 
@@ -13093,6 +15362,8 @@ struct Ctx {
     volume: Cell<Option<(f32, bool)>>,
     /// Until when volume reports are our own slider catching up, and when it last sent one.
     vol_hold: Cell<Option<Instant>>,
+    /// The wheel over the closed island: what is left of a notch, and the volume asked for.
+    wheel_at: Cell<(f32, i32)>,
     vol_sent: Cell<Option<Instant>>,
     notif_ctl: Option<adacik_win::NotifControl>,
     nt: RefCell<NotifState>,
@@ -13144,7 +15415,9 @@ struct Ctx {
     /// A capture unpinned the panel for its duration and pins it back when it is over.
     pin_back: Cell<bool>,
     /// Global shortcuts currently registered (`Hotkey::bit` mask).
-    hotkeys: Cell<u8>,
+    hotkeys: Cell<u16>,
+    /// The wanted ones another program owns.
+    hotkeys_taken: Cell<u16>,
     net: adacik_net::Net,
     /// Weather card + page (crate::weather).
     wx: RefCell<weather::WxState>,
@@ -13183,7 +15456,6 @@ struct Ctx {
     note_arm_timer: slint::Timer,
     /// Clipboard history (crate::clips) and its page's panel height.
     clips: RefCell<clips::ClipsState>,
-    clip_page_h: Cell<f64>,
     /// Quick launch (crate::launch).
     ql: RefCell<launch::LaunchState>,
     start: RefCell<start::StartState>,
@@ -13290,26 +15562,30 @@ impl Ctx {
 
     /// The region the island should end up with in its current state (physical pixels).
     fn target_region(&self, ui: &Island) -> Rect {
+        let mut top = 0.0;
         let (cx, w, h) = if self.open.get() {
             let pw = self.panel_w.get();
             let panel_h = ui.get_base_h() as f64 + 6.0;
             let toast = if self.toast_up.get() { TOAST_ROOM } else { 0.0 };
-            (self.shell_center(pw), pw + 2.0 * OPEN_SIDE, 6.0 + panel_h + OPEN_BELOW + toast)
+            (self.shell_center(pw), pw + 2.0 * OPEN_SIDE, ui.get_open_top() as f64 + panel_h + OPEN_BELOW + toast)
         } else {
             let s = self.settings.borrow();
             let c = self.closed.borrow();
             let near = self.near.get();
             if closed::mode(&c, &s) == closed::Mode::Idle {
                 if near {
-                    (self.shell_center(closed::IDLE_NEAR.0 as f64), NEAR_ZONE_W, NEAR_ZONE_H)
+                    let lower = (closed::top_offset(&s) - closed::OPEN_TOP).max(0.0) as f64;
+                    (self.shell_center(closed::IDLE_NEAR.0 as f64), NEAR_ZONE_W, NEAR_ZONE_H + lower)
                 } else {
                     (self.shell_center(closed::IDLE.0 as f64), CLOSED_ZONE_W, CLOSED_ZONE_H)
                 }
             } else {
-                // The pill itself, from the screen edge down (a capsule's 6px gap above it
-                // included, so the cursor parked on the edge still finds it).
+                // The pill itself, with up to 6px of the gap above it, so the cursor parked on the
+                // edge still finds a capsule there. One further down leaves what is above it alone.
                 let (w, h) = closed::size(&c, &s, near);
-                let (w, h) = (w as f64, h as f64 + closed::top_offset(&s) as f64);
+                let gap = closed::top_offset(&s);
+                top = (gap - closed::OPEN_TOP).max(0.0) as f64;
+                let (w, h) = (w as f64, (h + gap) as f64);
                 (self.shell_center(w), w, h)
             }
         };
@@ -13323,12 +15599,12 @@ impl Ctx {
         let left = ((cx - w / 2.0).max(0.0) * s).round() as i32;
         let right = ((cx + w / 2.0).min(self.win_w.get() + self.win_side.get()) * s).round() as i32;
         let bottom = (h.min(self.win_h.get()) * s).round() as i32;
-        (left, 0, right, bottom)
+        (left, (top * s).round() as i32, right, bottom)
     }
 
     fn target_parts(&self, ui: &Island) -> Region {
-        let [a, b, c, d] = self.side_rects(ui);
-        [self.target_region(ui), a, b, c, d]
+        let [a, b, c, d, e] = self.side_rects(ui);
+        [self.target_region(ui), a, b, c, d, e]
     }
 
     /// Moves the window region towards the target: growing happens at once (the growing shell
@@ -13386,8 +15662,10 @@ impl Ctx {
             ui.set_closed_h(h);
             ui.set_closed_r(closed::radius(m, &s));
             ui.set_closed_top(closed::top_offset(&s));
+            ui.set_open_top(closed::open_top(&s));
             ui.set_capsule(closed::is_capsule(&s));
             ui.set_tucked(closed::tucked(m, &s, near));
+            ui.set_hidden_line(s.hidden_line);
             ui.set_closed_mode(match m {
                 closed::Mode::Info => 1,
                 closed::Mode::Mini => 2,
@@ -13408,7 +15686,8 @@ impl Ctx {
             m
         };
         // The bubbles stand beside the pill, whatever its width.
-        if ui.global::<Claude>().get_on() || ui.get_tbub_on() {
+        self.rest_sync();
+        if ui.global::<Claude>().get_on() || ui.get_tbub_on() || ui.get_rbub_on() {
             self.fit_window(&ui);
         }
         self.update_region();
@@ -13432,18 +15711,39 @@ impl Ctx {
         }
     }
 
-    /// Paints "HH:MM" (tr-TR, 2-digit) and arms one single-shot timer for just after the next
-    /// minute boundary. Electron repainted every 5 s; one wake-up a minute is all an HH:MM clock
-    /// needs, and aligning it to the boundary keeps it from lagging up to a minute behind.
+    /// Paints the clock and arms one single-shot timer for just after the next minute boundary.
+    /// Electron repainted every 5 s; one wake-up a minute is all an HH:MM clock needs, and aligning
+    /// it to the boundary keeps it from lagging up to a minute behind. With seconds (off unless
+    /// asked for) it is one a second.
     fn tick_clock(&self) {
         let Some(ui) = self.ui.upgrade() else { return };
         let t = adacik_win::local_time();
-        ui.set_clock(slint::format!("{:02}:{:02}", t.hour, t.minute));
-        let into_minute = t.second as u64 * 1000 + t.millis as u64;
-        let wait = 60_000u64.saturating_sub(into_minute) + CLOCK_SLACK_MS;
+        let seconds = {
+            let s = self.settings.borrow();
+            ui.set_clock(closed::clock_text(&s, t.hour, t.minute, t.second).into());
+            ui.set_clock_date(closed::date_text(&s.clock_date, t.day, t.month, t.weekday).into());
+            s.clock_seconds
+        };
+        self.rest_date();
+        let (turn, into) =
+            if seconds { (1000, t.millis as u64) } else { (60_000, t.second as u64 * 1000 + t.millis as u64) };
+        let wait = u64::saturating_sub(turn, into) + CLOCK_SLACK_MS;
         self.clock_timer.start(slint::TimerMode::SingleShot, Duration::from_millis(wait), || {
             with_ctx(|ctx| ctx.tick_clock());
         });
+    }
+
+    /// The drawn clock got another width.
+    pub(crate) fn clock_fit(&self, w: f32) {
+        self.closed.borrow_mut().clock_w = w;
+        self.refresh_closed();
+    }
+
+    /// The clock at once, when something else than the time changed how it reads.
+    pub(crate) fn retick(&self) {
+        if self.clock_timer.running() {
+            self.tick_clock();
+        }
     }
 
     fn on_power(&self, p: Power) {
@@ -13541,9 +15841,7 @@ impl Ctx {
             }
             Event::TimeChanged => {
                 self.rem_check();
-                if self.clock_timer.running() {
-                    self.tick_clock();
-                }
+                self.retick();
                 // The countdown runs on wall-clock time (Date.now() in the reference).
                 self.tm_update();
                 // Reminders wait for a wall-clock moment.
@@ -13567,12 +15865,15 @@ impl Ctx {
             Event::Calendar(c) => self.on_calendar(*c),
             Event::Clip { copied, by_smooth } => self.on_clip(copied, by_smooth),
             Event::ClipThumbs(t) => self.on_clip_thumbs(t),
+            Event::ClipPicture(h, p) => self.on_clip_picture(h, &p),
             Event::LaunchIcons { icons, names, favicons, done } => self.on_launch_icons(icons, names, favicons, done),
             Event::StartApps(a) => self.on_start_apps(a),
             Event::StartIcons { icons, done } => self.on_start_icons(icons, done),
             Event::Mixer(l) => self.on_mixer(l),
             Event::Spotify(n) => self.on_spotify(*n),
             Event::Claude(n) => self.on_claude(*n),
+            // Whichever of the two pages is open asked for them.
+            Event::MixerIcons(i) if self.mon_on_page() => self.on_mon_icons(i),
             Event::MixerIcons(i) => self.on_mixer_icons(i),
             Event::ShelfFile(f) => self.on_shelf_file(*f),
             Event::ShelfPreview { path, image } => self.on_shelf_preview(path, image),
@@ -14072,6 +16373,40 @@ impl Ctx {
         }
     }
 
+    /// The wheel over the closed island: 2 % a notch, like the volume keys, with the indicator.
+    fn wheel(&self, px: f32) {
+        /// What Slint makes of one notch.
+        const NOTCH: f32 = 60.0;
+        if self.open.get() || !self.settings.borrow().wheel_volume {
+            return;
+        }
+        let Some((level, muted)) = self.volume.get() else { return };
+        // Reports of the change before are still on their way: go on from what was asked for.
+        let going = self.vol_hold.get().is_some_and(|t| Instant::now() < t);
+        let (mut left, want) = self.wheel_at.get();
+        let now = if going && want >= 0 { want } else { closed::volume_pct(level).into() };
+        // A touchpad sends less than a notch at a time; the other way starts anew.
+        if left * px < 0.0 {
+            left = 0.0;
+        }
+        left += px;
+        let steps = (left / NOTCH).trunc();
+        let pct = (now + 2 * steps as i32).clamp(0, 100);
+        self.wheel_at.set((left - steps * NOTCH, pct));
+        if steps == 0.0 {
+            return;
+        }
+        // Setting a level also ends the mute (`MediaCommand::Volume`): turning down stays silent.
+        if muted && steps < 0.0 {
+            self.wheel_at.set((left - steps * NOTCH, -1));
+            self.show_osd(level, true);
+            return;
+        }
+        self.set_volume(pct, true);
+        self.volume.set(Some((pct as f32 / 100.0, false)));
+        self.show_osd(pct as f32 / 100.0, false);
+    }
+
     fn set_mute(&self, on: bool) {
         self.vol_hold.set(Some(Instant::now() + VOL_HOLD));
         if let Some(c) = &self.media_ctl {
@@ -14195,6 +16530,7 @@ impl Ctx {
         self.apply_view_size(&ui);
         ui.set_mounted(true);
         ui.set_open(true);
+        ui.set_line_news(false);
         // The page it opens on was set before mounting (no view-changed for it).
         self.enter_net_view(&ui.get_view());
         self.enter_page_5b(&ui, &ui.get_view());
@@ -14208,6 +16544,7 @@ impl Ctx {
         self.edit_end(false);
         self.open.set(false);
         self.typing.set(false);
+        ui.set_key_page(SharedString::new());
         ui.set_open(false);
         // The monitor stops sampling at once (its content still fades out with the panel).
         self.mon_sync();
@@ -14269,7 +16606,6 @@ impl Ctx {
                 (PAGE_TOP + 232.0 + self.cal.borrow().feeds_len() as f64 * 60.0).min(PAGE_MAX_H),
             ),
             // drawClips / vLaunch `fit()`: as tall as their rows
-            "clipboard" => (PAGE_MAX_W, self.clips_page_h()),
             "launch" => (PAGE_MAX_W, self.launch_page_h()),
             "mixer" => (560.0, self.mixer_page_h()),
             v => page_size(v).unwrap_or_else(|| self.grid_dims.get()),
@@ -14289,10 +16625,10 @@ impl Ctx {
         let (w, h) = if self.open.get() {
             (
                 (ui.get_panel_w() as f64 + 2.0 * OPEN_SIDE).max(WIN_W),
-                win_h_for(ui.get_base_h() as f64).max(WIN_H) + if self.toast_up.get() { TOAST_ROOM } else { 0.0 },
+                win_h_for(closed::open_top(&self.settings.borrow()) as f64, ui.get_base_h() as f64).max(WIN_H) + if self.toast_up.get() { TOAST_ROOM } else { 0.0 },
             )
         } else {
-            (WIN_W, WIN_H)
+            (self.rest_win_w(ui).max(WIN_W), WIN_H)
         };
         let (side, side_h) = self.side_room(ui, w);
         let want = [w, h.max(side_h), side];
@@ -14343,7 +16679,7 @@ impl Ctx {
 
     /// Physical pixels per logical one: Windows' scale times the island's own size.
     fn scale(&self) -> f64 {
-        self.sys_scale.get() * smooth::size(&self.settings.borrow())
+        self.sys_scale.get() * look::size_factor(&self.settings.borrow().island_size)
     }
 
     /// Puts the window where its edge and its size say.
@@ -14402,6 +16738,9 @@ impl Ctx {
             self.enter_notifs_page(&ui);
         } else {
             self.leave_notifs_page(&ui);
+        }
+        if ui.get_key_page() != view {
+            ui.set_key_page(SharedString::new());
         }
         // The page's text field went with it (no blur event for a removed field).
         self.typing.set(false);
@@ -14482,6 +16821,13 @@ impl Ctx {
         self.leave_later();
     }
 
+    /// A drag that kept the panel open is over: it closes if the cursor is off it by now.
+    pub(crate) fn closes_if_left(self: &Rc<Self>) {
+        if self.open.get() && !self.hovering.get() {
+            self.leave_later();
+        }
+    }
+
     fn leave_later(self: &Rc<Self>) {
         let g = Ctx::bump(&self.hover_gen);
         let ctx = self.clone();
@@ -14490,8 +16836,9 @@ impl Ctx {
                 return;
             }
             // Pinned (held_open), typing, out on the screen with the colour picker, in the
-            // colour dialog or just moved by the settings: stay open.
-            if ctx.open.get() && !ctx.typing.get() && !ctx.picking.get() && !ctx.held_open() {
+            // colour dialog, dragging the song's bar past the edge (`on_drop` asks again) or just
+            // moved by the settings: stay open.
+            if ctx.open.get() && !ctx.typing.get() && !ctx.picking.get() && !ctx.lyr.borrow().held() && !ctx.held_open() {
                 ctx.close_panel();
             }
             ctx.set_near(false);
@@ -14514,6 +16861,7 @@ impl Ctx {
         let s = self.settings.borrow();
         ui.set_on_top(s.on_top);
         ui.global::<Media>().set_bass_on(s.bass);
+        ui.set_bat_number(closed::BATTERY_NUMBERS.iter().position(|b| *b == s.battery_number).unwrap_or(0) as i32);
         let edge = self.edge();
         ui.set_edge(match edge {
             adacik_win::Edge::Left => 0,
@@ -14523,6 +16871,8 @@ impl Ctx {
         drop(s);
         self.rescale(&ui);
         self.place();
+        self.fit_window(&ui);
+        self.retick();
         // A new position moves the target: start from scratch instead of uniting with the old one.
         self.region.set(NO_REGION);
         self.refresh_closed();
@@ -14674,11 +17024,19 @@ impl Ctx {
         notif::push(&mut self.nt.borrow_mut().list, n.clone());
         self.save_list();
         self.want_app_icon(&n.aid);
+        let muted = self.settings.borrow().notif_mute.contains(&n.app);
+        // The hidden island's line says so until the panel is opened, whoever showed it and also under
+        // Do Not Disturb: it is silent and moves nothing.
+        if !self.open.get() && !muted && !self.snip_echo(&n.aid) {
+            if let Some(ui) = self.ui.upgrade() {
+                ui.set_line_news(true);
+            }
+        }
         // The Snipping Tool's own "copied" toast right after a screenshot goes the same way: the
         // island already said it.
         // Smooth already shows what Windows announced; our own (calendar, phone) only we can show.
         let twice = to.is_empty() && self.smooth_shows(Shows::Notifs);
-        if twice || self.dnd_on() || self.snip_echo(&n.aid) {
+        if twice || muted || self.dnd_on() || self.snip_echo(&n.aid) {
             // Do Not Disturb: into the history without a sound (no island).
             self.paint_notifs_if_shown();
             return;
@@ -14757,11 +17115,19 @@ impl Ctx {
         g.set_letter(notif::letter(&cur.n.app).into());
         g.set_glyph(glyph_path(&cur.n.to).into());
         self.paint_island_icon();
-        let w = notif::island_width(&title, &body);
+        let quick = self.quick(&cur.n);
+        g.set_call(matches!(quick, Some(Quick::Call(_))));
+        let code = quick.map(|q| q.label());
+        // Btn: its two sides, the icon with its gap, and 8 px a figure (12.5 px Segoe UI, bold)
+        let code_w = code.as_ref().map_or(0.0, |c| 32.0 + 20.0 + 8.0 * c.len() as f32);
+        let w = notif::island_width(&title, &body).min(if code.is_some() { 240.0 } else { f32::MAX }) + code_w;
+        let show = if code.is_some() { notif::CODE_SHOW_MS } else { notif::SHOW_MS };
+        g.set_code(code.unwrap_or_default().into());
+        g.set_code_w(code_w);
         g.set_island_w(w);
         self.closed.borrow_mut().notif_w = Some(w);
         self.refresh_closed();
-        self.notif_timer.start(slint::TimerMode::SingleShot, Duration::from_millis(notif::SHOW_MS), || {
+        self.notif_timer.start(slint::TimerMode::SingleShot, Duration::from_millis(show), || {
             with_ctx(|ctx| ctx.end_notif());
         });
     }
@@ -14815,6 +17181,51 @@ impl Ctx {
             });
             true
         }
+    }
+
+    /// What a notification's own button does, if it has one.
+    fn quick(&self, n: &Notif) -> Option<Quick> {
+        self.cal_call(n).map(Quick::Call).or_else(|| notif::login_code(&n.title, &n.body).map(Quick::Code))
+    }
+
+    /// The notification's own button on the island.
+    fn take_code(&self) {
+        let cur = self.nt.borrow().cur.as_ref().map(|c| c.n.clone());
+        let Some(quick) = cur.and_then(|n| self.quick(&n)) else { return };
+        self.nt.borrow_mut().hold = false;
+        self.end_notif();
+        let code = match quick {
+            Quick::Code(code) => code,
+            Quick::Call(link) => {
+                adacik_win::launch(&link);
+                return;
+            }
+        };
+        self.own_clip_text(&code);
+        self.banner(shot::icon::CHECK, shot::Tint::Ok, say!("Kod kopyalandı", "Code copied"), &code, shot::ActTarget::None, 1800);
+    }
+
+    /// The switch on the notifications page: the app that is listed alone, on the island or not.
+    fn mute_app(&self) {
+        let Some(app) = self.nt_one() else { return };
+        self.update_settings(|s| {
+            if s.notif_mute.contains(&app) {
+                s.notif_mute.retain(|a| *a != app);
+            } else {
+                s.notif_mute.push(app);
+            }
+        });
+        self.paint_notifs();
+    }
+
+    /// The app whose notifications are the only ones on the page.
+    fn nt_one(&self) -> Option<String> {
+        let nt = self.nt.borrow();
+        if !nt.filter.is_empty() {
+            return Some(nt.filter.clone());
+        }
+        let first = &nt.list.first()?.app;
+        nt.list.iter().all(|n| n.app == *first).then(|| first.clone())
     }
 
     /// A click on the notification opens it on the notifications page.
@@ -14993,6 +17404,7 @@ impl Ctx {
                 has_icon: false,
                 letter: SharedString::new(),
                 sel: nt.filter.is_empty(),
+                muted: false,
             })
             .chain(apps.iter().map(|(app, c, i)| {
                 let ic = icon_for(&nt, &nt.list[*i]);
@@ -15004,6 +17416,7 @@ impl Ctx {
                     icon: ic.map(|i| i.chip).unwrap_or_default(),
                     letter: notif::letter(app).into(),
                     sel: nt.filter == *app,
+                    muted: self.settings.borrow().notif_mute.contains(app),
                 }
             }))
             .collect()
@@ -15022,6 +17435,7 @@ impl Ctx {
                 ids.push(String::new());
             }
             let ic = icon_for(&nt, n);
+            let quick = self.quick(n);
             rows.push(NotifRow {
                 day: SharedString::new(),
                 id: n.id.as_str().into(),
@@ -15044,6 +17458,8 @@ impl Ctx {
                 } else {
                     SharedString::new()
                 },
+                call: matches!(quick, Some(Quick::Call(_))),
+                code: quick.map(|q| q.label()).unwrap_or_default().into(),
             });
             ids.push(n.id.clone());
         }
@@ -15052,6 +17468,9 @@ impl Ctx {
         }
         nt.row_ids = ids;
         drop(nt);
+        let one = self.nt_one().unwrap_or_default();
+        g.set_one_muted(self.settings.borrow().notif_mute.contains(&one));
+        g.set_one(one.into());
         g.set_chips(ModelRc::new(VecModel::from(chips)));
         g.set_rows(ModelRc::new(VecModel::from(rows)));
     }
@@ -15165,16 +17584,18 @@ impl Ctx {
         self.paint_notifs();
     }
 
-    fn toggle_dnd(&self) {
+    /// False when it could not be turned: another program's is the one that is on.
+    fn toggle_dnd(&self) -> bool {
         let on = self.dnd_on();
         let by = closed::dnd_by(&self.closed.borrow(), &self.settings.borrow());
         if !by.is_empty() {
             // The one being followed is on: the switch is there (app.js dndTileClick).
             self.toast(&sayf!("{by}’ta rahatsız etme açık · Ayarlar’dan izlemeyi kapatabilirsin", "Do not disturb is on in {by} · You can stop following it in Settings"));
-            return;
+            return false;
         }
         self.update_settings(|s| s.dnd = !on);
         self.paint_notifs();
+        true
     }
 }
 
@@ -15245,6 +17666,7 @@ pub fn run(init: Init) -> Result<(), PlatformError> {
         play_lock: Cell::new(None),
         volume: Cell::new(None),
         vol_hold: Cell::new(None),
+        wheel_at: Cell::new((0.0, -1)),
         vol_sent: Cell::new(None),
         notif_ctl: init.notif,
         nt: RefCell::new(NotifState {
@@ -15279,6 +17701,7 @@ pub fn run(init: Init) -> Result<(), PlatformError> {
         pinned: Cell::new(false),
         pin_back: Cell::new(false),
         hotkeys: Cell::new(0),
+        hotkeys_taken: Cell::new(0),
         net: init.net,
         wx: RefCell::new(weather::WxState::new(init.weather)),
         wx_timer: slint::Timer::default(),
@@ -15300,7 +17723,6 @@ pub fn run(init: Init) -> Result<(), PlatformError> {
         notes: RefCell::new(notes::NotesState::new(init.notes)),
         note_arm_timer: slint::Timer::default(),
         clips: RefCell::new(clips::ClipsState::new(init.clips, init.clip_ctl, init.clip_dir)),
-        clip_page_h: Cell::new(clips::page_h(1)),
         smart: RefCell::default(),
         players: RefCell::new(players::PlayersState::new(init.events_tx.clone())),
         song: RefCell::new(song::SongState::new(init.spotify, init.events_tx.clone())),
@@ -15333,9 +17755,8 @@ pub fn run(init: Init) -> Result<(), PlatformError> {
         upd_timer: slint::Timer::default(),
     });
     CTX.with(|c| *c.borrow_mut() = Rc::downgrade(&ctx));
-    // Before the first look at the settings: its look may stand in for ours.
     ui.global::<Lang>().set_en(lang::english());
-    smooth::start();
+    smooth::start(&ctx);
     ctx.apply_settings();
 
     // Worker events: the sender wakes this thread through Slint's event loop proxy (a posted
@@ -15425,6 +17846,10 @@ pub fn run(init: Init) -> Result<(), PlatformError> {
     ui.global::<Digits>().on_at(|s, i| s.chars().nth(i as usize).map_or_else(SharedString::default, |c| slint::format!("{c}")));
     {
         let ctx = ctx.clone();
+        ui.on_wheel(move |px| ctx.wheel(px));
+    }
+    {
+        let ctx = ctx.clone();
         ui.on_open_requested(move || {
             if !ctx.open.get() {
                 // The screenshot island has its own buttons; a banner may point at a file.
@@ -15485,11 +17910,28 @@ pub fn run(init: Init) -> Result<(), PlatformError> {
         let c = ctx.clone();
         n.on_open_app(move |i| c.open_card_app(i));
         let c = ctx.clone();
+        n.on_take_code(move || c.take_code());
+        let c = ctx.clone();
+        n.on_copy_code(move |i| {
+            match c.row_notif(i).and_then(|n| c.quick(&n)) {
+                Some(Quick::Code(code)) => {
+                    c.own_clip_text(&code);
+                    c.toast(say!("Kod kopyalandı", "Code copied"));
+                }
+                Some(Quick::Call(link)) => {
+                    adacik_win::launch(&link);
+                }
+                None => {}
+            }
+        });
+        let c = ctx.clone();
+        n.on_mute(move || c.mute_app());
+        let c = ctx.clone();
         n.on_filter(move |a: SharedString| c.filter_app(&a));
         let c = ctx.clone();
         n.on_clear(move || c.clear_notifs());
         let c = ctx.clone();
-        n.on_dnd_toggle(move || c.toggle_dnd());
+        n.on_dnd_toggle(move || { c.toggle_dnd(); });
     }
     {
         let ctx = ctx.clone();
@@ -15523,10 +17965,10 @@ pub fn run(init: Init) -> Result<(), PlatformError> {
                     };
                     // A bubble is no part of the pill: it does not open the panel. But it keeps
                     // an open one, or the bubble would run from the cursor with its edge.
-                    let [a, b, c, d] = ctx.side_rects(&ui).map(on);
+                    let [a, b, c, d, e] = ctx.side_rects(&ui).map(on);
                     ctx.claude_over(a || b);
                     ctx.timer_over(c || d);
-                    let side = a || b || c || d;
+                    let side = a || b || c || d || e;
                     if ctx.hovering.get() {
                         if side && !ctx.open.get() {
                             ctx.pointer_left();
@@ -15736,39 +18178,35 @@ fn load_wall_accent() {
 /// it is being read or when the wallpaper has none).
 fn apply_appearance(ui: &Island, s: &Settings) {
     let theme = ui.global::<Theme>();
-    // While following the Smooth shell, its settings stand in for ours.
-    let look = smooth::look(s);
-    let dark = match look.as_ref().map_or(s.theme.as_str(), |l| l.theme) {
+    let dark = match s.theme.as_str() {
         "dark" => true,
         "light" => false,
         _ => !adacik_win::apps_use_light_theme(),
     };
     theme.set_dark(dark);
     let windows = || adacik_win::accent_color().unwrap_or(FALLBACK_ACCENT);
-    let mode = match &look {
-        Some(l) => l.accent,
-        None => match s.accent_mode.as_str() {
-            "custom" => Accent::Custom(parse_hex(&s.accent).unwrap_or(FALLBACK_ACCENT)),
-            "wallpaper" => Accent::Wallpaper,
-            _ => Accent::Windows,
-        },
-    };
-    let rgb = match mode {
-        Accent::Custom(c) => c,
-        Accent::Wallpaper => match WALL_ACCENT.get() {
+    let rgb = match s.accent_mode.as_str() {
+        "custom" => parse_hex(&s.accent).unwrap_or(FALLBACK_ACCENT),
+        "wallpaper" => match WALL_ACCENT.get() {
             Some(c) => c.unwrap_or_else(windows),
             None => {
                 load_wall_accent();
                 windows()
             }
         },
-        Accent::Windows => windows(),
+        _ => windows(),
     };
-    theme.set_springy(look.as_ref().is_none_or(|l| l.springy));
-    theme.set_speed(look.as_ref().map_or(1.0, |l| l.speed));
+    theme.set_springy(s.motion_style != "calm");
+    theme.set_speed(look::speed_factor(&s.motion_speed));
+    theme.set_font(s.font.as_str().into());
+    // before the glass, which is told the outlines again when it gets its colours
+    theme.set_round(f32::from(s.corners.min(100)) / 100.0);
+    theme.set_shadow(f32::from(s.shadows.min(100)) / 100.0);
+    theme.set_border(look::BORDERS.iter().position(|b| *b == s.border).unwrap_or(1) as i32);
     let media = ui.global::<Media>();
-    media.set_album_colour(look.as_ref().is_none_or(|l| l.album_colour));
-    media.set_marquee(look.as_ref().is_none_or(|l| l.marquee));
+    media.set_marquee(s.marquee);
+    media.set_edge(s.song_line);
+    media.set_album_colour(s.album_colour);
     // Dithered panel background in the accent's hue. Opaque: at 96-97 % (style.css) whatever window
     // lay behind the island showed through the dark panel and its see-through tiles as faint
     // ghost layers.
@@ -15778,7 +18216,8 @@ fn apply_appearance(ui: &Island, s: &Settings) {
     theme.set_panel_1(color(top));
     theme.set_panel_2(color(bottom));
     if GLASS_HWND.get() != 0 {
-        glass_sync(ui, look.as_ref().is_none_or(|l| l.glass), look.as_ref().map_or(GLASS_TINT, |l| l.tint));
+        let tint = (s.glass != "solid").then(|| look::glass_tint(s.transparency, dark));
+        glass_sync(ui, tint, s);
     }
     // The strip is only made (and kept) where there is no glass.
     theme.set_panel_bg(if theme.get_glass() {
@@ -15798,13 +18237,11 @@ thread_local! {
     static GLASS_HWND: Cell<adacik_win::Hwnd> = const { Cell::new(0) };
 }
 
-/// Share of the panel's tint over the blur: enough for light text over a white window.
-const GLASS_TINT: f32 = 0.74;
-
-/// Attaches, recolours or drops the glass, following Windows' "Transparency effects".
-fn glass_sync(ui: &Island, wanted: bool, tint: f32) {
+/// Attaches, recolours or drops the glass (`tint` as `look::glass_tint` gives it, none = a solid
+/// panel), following Windows' "Transparency effects".
+fn glass_sync(ui: &Island, tint: Option<f32>, s: &Settings) {
     let theme = ui.global::<Theme>();
-    let want = wanted
+    let want = tint.is_some()
         && GLASS_HWND.get() != 0
         && adacik_win::transparency_enabled()
         && std::env::var_os("ADACIK_TEST_GLASS").is_none_or(|v| v != "0");
@@ -15814,15 +18251,20 @@ fn glass_sync(ui: &Island, wanted: bool, tint: f32) {
         } else {
             adacik_win::drop_glass();
             theme.set_glass(false);
+            // `on_shell_moved` only passes changes on: it has to forget what this glass was told,
+            // or the next one would never hear of a shell that stood still and stay invisible.
+            ui.invoke_tell_shell();
         }
     }
-    if theme.get_glass() {
+    if let Some(strength) = tint.filter(|_| theme.get_glass()) {
         let hex = |c: Color| (c.red() as u32) << 16 | (c.green() as u32) << 8 | c.blue() as u32;
         adacik_win::look_glass(adacik_win::GlassLook {
+            wallpaper: s.glass == "wallpaper",
+            shadow: theme.get_shadow(),
+            rim: look::border(&s.border, theme.get_dark()),
             top: hex(theme.get_panel_1()),
             bottom: hex(theme.get_panel_2()),
-            // White glass needs more body than black, or a dark window makes it look dirty.
-            strength: if theme.get_dark() { tint } else { 1.0 - (1.0 - tint) * 0.62 },
+            strength,
             dark: theme.get_dark(),
         });
         ui.invoke_tell_shell();

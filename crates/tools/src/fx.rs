@@ -5,7 +5,8 @@
 use crate::calc::{calc_eval_plain, format_result, nfmt};
 use crate::js::{fixed_half_up, group_tr, is_js_space, marks, trim};
 use std::collections::HashMap;
-use adacik_core::{lang, sayf};
+use adacik_core::rates::GOLD;
+use adacik_core::{lang, say, sayf};
 
 /// `FX.rates`: currency code -> rate against the table's base currency.
 pub type Rates = HashMap<String, f64>;
@@ -27,6 +28,7 @@ fn alias(t: &str) -> Option<&'static str> {
         "manat" | "azn" => "AZN",
         "lari" | "gel" => "GEL",
         "won" | "krw" => "KRW",
+        "altın" | "altin" | "gold" => GOLD,
         "rupi" | "rupee" | "rupees" | "inr" => "INR",
         _ => return None,
     })
@@ -142,6 +144,11 @@ pub fn fx_money(v: f64, cur: &str) -> String {
         return format!("{} {}", nfmt(v), cur);
     }
     let cur = cur.to_ascii_uppercase();
+    if cur == GOLD {
+        let (i, f) = fixed_half_up(v.abs(), 2);
+        let sign = if v < 0.0 { "-" } else { "" };
+        return format!("{sign}{}{}{f} {}", group_tr(&i), lang::point(), say!("gram", "g"));
+    }
     let sym = narrow_symbol(&cur).unwrap_or(&cur);
     let sym = if sym.chars().last().is_some_and(|c| c.is_alphabetic()) { format!("{sym}\u{a0}") } else { sym.to_string() };
     let neg = v.is_sign_negative() && !v.is_nan();
@@ -161,6 +168,48 @@ pub fn fx_money(v: f64, cur: &str) -> String {
     }
     let num = if f.is_empty() { group_tr(&i) } else { format!("{}{}{f}", group_tr(&i), lang::point()) };
     format!("{sign}{sym}{num}")
+}
+
+/// A currency's name after an amount ("100 Amerikan doları"); the code where there is no word for it.
+pub fn fx_name(cur: &str) -> String {
+    match cur {
+        "TRY" => say!("Türk lirası", "Turkish lira"),
+        "USD" => say!("Amerikan doları", "US dollars"),
+        "EUR" => say!("euro", "euros"),
+        "GBP" => say!("İngiliz sterlini", "British pounds"),
+        "JPY" => say!("Japon yeni", "Japanese yen"),
+        "RUB" => say!("Rus rublesi", "Russian rubles"),
+        "CHF" => say!("İsviçre frangı", "Swiss francs"),
+        "CNY" => say!("Çin yuanı", "Chinese yuan"),
+        "SAR" => say!("Suudi riyali", "Saudi riyals"),
+        "AED" => say!("BAE dirhemi", "UAE dirhams"),
+        "AZN" => say!("Azerbaycan manatı", "Azerbaijani manat"),
+        "GEL" => say!("Gürcistan larisi", "Georgian lari"),
+        "KRW" => say!("Güney Kore wonu", "South Korean won"),
+        "INR" => say!("Hindistan rupisi", "Indian rupees"),
+        "IDR" => say!("Endonezya rupisi", "Indonesian rupiah"),
+        "CAD" => say!("Kanada doları", "Canadian dollars"),
+        "AUD" => say!("Avustralya doları", "Australian dollars"),
+        GOLD => say!("gram altın", "grams of gold"),
+        c => c,
+    }
+    .into()
+}
+
+/// The question for `amount` of `from` in `to`, as the page's field reads it: "100 dolar kaç tl".
+pub fn fx_ask(amount: f64, from: &str, to: &str) -> String {
+    let word = |c: &str| match c {
+        "TRY" => say!("tl", "try").into(),
+        "USD" => say!("dolar", "usd").into(),
+        "EUR" => say!("euro", "eur").into(),
+        "GBP" => say!("sterlin", "gbp").into(),
+        GOLD => say!("gram altın", "gold").to_string(),
+        c => c.to_lowercase(),
+    };
+    // Two places at most: three digits after a point would be read as thousands.
+    let n = format!("{amount:.2}");
+    let n = n.trim_end_matches('0').trim_end_matches('.').replace('.', &lang::point().to_string());
+    sayf!("{n} {} kaç {}", "{n} {} to {}", word(from), word(to))
 }
 
 /// Outcome of [`fx_eval`] (the reference returns differently shaped objects).
@@ -222,7 +271,8 @@ fn match_tail(q: &[char], p: usize) -> Option<((usize, usize), Option<(usize, us
         }
         v
     };
-    const OPS: [&str; 7] = ["to", "in", "=", "->", "→", "kaç", "ne kadar"];
+    // "kac": a Turkish question typed without its marks
+    const OPS: [&str; 8] = ["to", "in", "=", "->", "→", "kaç", "kac", "ne kadar"];
     for w1 in (0..=ws_run(p)).rev() {
         for (g2s, g2e) in group(p + w1) {
             for w2 in (0..=ws_run(g2e)).rev() {
@@ -290,6 +340,10 @@ fn other_money(from: &str) -> String {
 pub fn fx_eval(src: &str, rates: Option<&Rates>) -> Option<FxOutcome> {
     // q = src.trim().replace(/=+\s*$/, '').trim()
     let src = &marks(src);
+    // "5 gram altın": the word for gold already means a gram.
+    let src = &["gram altın", "gram altin", "gr altın", "gr altin", "gram gold", "grams of gold", "gram of gold", "g gold"]
+        .into_iter()
+        .fold(src.to_string(), |s, w| s.replace(w, "altın"));
     let t = trim(src);
     let q = trim(t.trim_end_matches(is_js_space).trim_end_matches('=')).to_string();
     if q.is_empty() {
@@ -385,6 +439,7 @@ mod tests {
             o => panic!("{o:?}"),
         }
         assert!(matches!(m("50 euro kaç tl").unwrap(), FxOutcome::Money { ref to, .. } if to == "TRY"));
+        assert!(matches!(m("50 euro kac tl").unwrap(), FxOutcome::Money { ref to, .. } if to == "TRY"));
         assert!(matches!(m("100usd to idr=").unwrap(), FxOutcome::Money { ref to, .. } if to == "IDR"));
         assert!(matches!(m("1.500 tl").unwrap(), FxOutcome::Money { ref from, ref to, .. } if from == "TRY" && to == "USD"));
         assert!(matches!(m("5 dolar").unwrap(), FxOutcome::Money { ref from, .. } if from == "USD"));
@@ -396,6 +451,32 @@ mod tests {
         assert_eq!(m(""), None);
         assert_eq!(m("  =  "), None);
         assert_eq!(m("abc def ghi"), None);
+    }
+
+    #[test]
+    fn gold_and_the_way_back() {
+        let mut r = rates();
+        r.insert(GOLD.into(), 0.01);
+        let m = |s: &str| match fx_eval(s, Some(&r)) {
+            Some(FxOutcome::Money { text, from, to, .. }) => format!("{from} {to} {text}"),
+            x => format!("{x:?}"),
+        };
+        assert_eq!(m("2 gram altın kaç tl"), "GAU TRY ₺8.000");
+        assert_eq!(m("1 altın"), "GAU TRY ₺4.000");
+        assert_eq!(m("10.000 tl kaç gram altın"), "TRY GAU 2,50 gram");
+        assert_eq!(fx_ask(100.0, "USD", "TRY"), "100 dolar kaç tl");
+        assert_eq!(fx_ask(12.345, "TRY", GOLD), "12,35 tl kaç gram altın");
+        for (a, f, t) in [(1250.5, "TRY", "EUR"), (3.0, GOLD, "USD"), (7.25, "IDR", "GBP")] {
+            let back = |en: bool| {
+                let go = || match fx_eval(&fx_ask(a, f, t), Some(&r)) {
+                    Some(FxOutcome::Money { raw, from, to, rate, .. }) => (from == f && to == t, (raw / rate * 100.0).round() / 100.0),
+                    x => panic!("{x:?}"),
+                };
+                if en { lang::in_english(go) } else { go() }
+            };
+            assert_eq!(back(false), (true, a));
+            assert_eq!(back(true), (true, a));
+        }
     }
 
     #[test]

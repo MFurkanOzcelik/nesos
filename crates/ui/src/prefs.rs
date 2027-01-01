@@ -9,15 +9,14 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use adacik_core::settings::Settings;
-use adacik_core::smooth::{Accent, SIZES, size_name};
-use slint::{ComponentHandle, SharedString};
+use adacik_core::closed;
+use adacik_core::look::{self, BORDERS, GLASS, SIZES, SPEEDS, STYLES};
+use slint::{Color, ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::{Ctx, FALLBACK_ACCENT, Island, Lang, Prefs, parse_hex, with_ctx};
 use adacik_core::{lang, say};
 
-/// Panel height of the page. app.js measures its content (646: two columns of 488, the 78 button
-/// row); the compact layout caps it at the page maximum: the two columns scroll, the button row
-/// stays at the bottom.
+/// Panel height of the page: the page maximum, which the longest section fills.
 pub(crate) const PAGE_H: f64 = crate::PAGE_MAX_H;
 
 /// app.js: moving the island (Sol/Orta/Sağ) leaves the cursor behind; the panel stays open this
@@ -27,7 +26,6 @@ const KEEP_OPEN: Duration = Duration::from_millis(2500);
 const KEEP_CHECK: Duration = Duration::from_millis(2600);
 
 const THEMES: [&str; 3] = ["auto", "dark", "light"];
-const ACCENTS: [&str; 3] = ["windows", "wallpaper", "custom"];
 const SHAPES: [&str; 2] = ["notch", "capsule"];
 const POSITIONS: [&str; 3] = ["left", "center", "right"];
 
@@ -40,6 +38,27 @@ pub fn set_language(s: &Settings) {
 /// Index of a stored value among a segment's options; -1 lights none (vSettings `seg()`).
 fn index(opts: &[&str], v: &str) -> i32 {
     opts.iter().position(|o| *o == v).map_or(-1, |i| i as i32)
+}
+
+/// `Prefs.accent` for the stored accent. Anything that is neither the wallpaper nor a colour is
+/// "Windows", as in vSettings.
+fn accent_index(s: &Settings) -> i32 {
+    match s.accent_mode.as_str() {
+        "wallpaper" => 1,
+        "custom" => {
+            let own = parse_hex(&s.accent);
+            look::ACCENTS.iter().position(|c| Some(*c) == own).map_or(-1, |i| i as i32 + 2)
+        }
+        _ => 0,
+    }
+}
+
+fn hex(rgb: u32) -> String {
+    format!("#{rgb:06x}")
+}
+
+fn colour(rgb: u32) -> Color {
+    Color::from_argb_encoded(0xff00_0000 | rgb)
 }
 
 /// The switch behind a `data-sw` key of vSettings.
@@ -58,6 +77,15 @@ fn flag<'a>(s: &'a mut Settings, key: &str) -> Option<&'a mut bool> {
         "mini" => &mut s.mini,
         "lyrics" => &mut s.lyrics,
         "bass" => &mut s.bass,
+        "clock12" => &mut s.clock12,
+        "clockSeconds" => &mut s.clock_seconds,
+        "songLine" => &mut s.song_line,
+        "hiddenLine" => &mut s.hidden_line,
+        "restDate" => &mut s.rest_date,
+        "restWeather" => &mut s.rest_weather,
+        "wheelVolume" => &mut s.wheel_volume,
+        "marquee" => &mut s.marquee,
+        "albumColour" => &mut s.album_colour,
         "login" => &mut s.login,
         "hideFullscreen" => &mut s.hide_fullscreen,
         "notifs" => &mut s.notifs,
@@ -66,9 +94,6 @@ fn flag<'a>(s: &'a mut Settings, key: &str) -> Option<&'a mut bool> {
         "mediaPin" => &mut s.media_pin,
         "autoUpdate" => &mut s.auto_update,
         "timerPill" => &mut s.timer_pill,
-        "quickNoteKey" => &mut s.quick_note_key,
-        "commandKey" => &mut s.command_key,
-        "smoothLook" => &mut s.smooth_look,
         "smoothDnd" => &mut s.smooth_dnd,
         "smoothOsd" => &mut s.smooth_osd,
         "smoothNotifs" => &mut s.smooth_notifs,
@@ -82,22 +107,33 @@ impl Ctx {
     pub(crate) fn prefs_paint(&self, ui: &Island) {
         let s = self.settings.borrow();
         let g = ui.global::<Prefs>();
-        // While the look comes from Smooth, its three segments show what that is.
-        let look = crate::smooth::look(&s);
-        g.set_theme(index(&THEMES, look.as_ref().map_or(s.theme.as_str(), |l| l.theme)));
-        g.set_island_size(index(&SIZES, look.as_ref().map_or(s.island_size.as_str(), |l| size_name(l.size))));
-        // vSettings lights "Windows" for anything that is neither "custom" nor "wallpaper".
-        g.set_accent_mode(match (look.map(|l| l.accent), s.accent_mode.as_str()) {
-            (Some(Accent::Wallpaper), _) | (None, "wallpaper") => 1,
-            (Some(Accent::Custom(_)), _) | (None, "custom") => 2,
-            _ => 0,
-        });
+        g.set_theme(index(&THEMES, &s.theme));
+        g.set_island_size(index(&SIZES, &s.island_size));
+        g.set_glass(index(&GLASS, &s.glass));
+        g.set_see_through(adacik_win::transparency_enabled());
+        g.set_transparency(s.transparency.into());
+        g.set_shadows(s.shadows.into());
+        g.set_corners(s.corners.into());
+        g.set_border(index(&BORDERS, &s.border));
+        g.set_font(s.font.as_str().into());
+        g.set_motion_style(index(&STYLES, &s.motion_style));
+        g.set_motion_speed(index(&SPEEDS, &s.motion_speed));
+        g.set_accent(accent_index(&s));
+        g.set_own_accent(colour(parse_hex(&s.accent).unwrap_or(FALLBACK_ACCENT)));
         g.set_smooth_here(crate::smooth::installed());
-        g.set_smooth_look(s.smooth_look);
         g.set_smooth_dnd(s.smooth_dnd);
         g.set_smooth_osd(s.smooth_osd);
         g.set_smooth_notifs(s.smooth_notifs);
         g.set_smooth_shots(s.smooth_shots);
+        g.set_distance(s.distance.min(closed::DISTANCE_MAX).into());
+        g.set_clock12(s.clock12);
+        g.set_clock_seconds(s.clock_seconds);
+        g.set_clock_date(index(&closed::DATES, &s.clock_date));
+        let t = adacik_win::local_time();
+        let date = |kind| closed::date_text(kind, t.day, t.month, t.weekday).into();
+        g.set_date_short(date("short"));
+        g.set_date_full(date("full"));
+        g.set_battery_number(index(&closed::BATTERY_NUMBERS, &s.battery_number));
         g.set_shape(index(&SHAPES, &s.shape));
         g.set_position(index(&POSITIONS, &s.position));
         g.set_language(index(&lang::LANGS, &s.language));
@@ -114,6 +150,14 @@ impl Ctx {
         g.set_mini(s.mini);
         g.set_lyrics(s.lyrics);
         g.set_bass(s.bass);
+        g.set_song_line(s.song_line);
+        g.set_hidden_line(s.hidden_line);
+        g.set_rest_date(s.rest_date);
+        g.set_wheel_volume(s.wheel_volume);
+        g.set_rest_weather(s.rest_weather);
+        g.set_rest_text(s.rest_text.as_str().into());
+        g.set_marquee(s.marquee);
+        g.set_album_colour(s.album_colour);
         g.set_login(s.login);
         g.set_hide_fullscreen(s.hide_fullscreen);
         g.set_notifs(s.notifs);
@@ -122,32 +166,13 @@ impl Ctx {
         g.set_media_pin(s.media_pin);
         g.set_auto_update(s.auto_update);
         g.set_timer_pill(s.timer_pill);
-        g.set_quick_note_key(s.quick_note_key);
-        g.set_command_key(s.command_key);
+        drop(s);
+        self.hotkeys_paint(ui);
     }
 
     /// A segment button (`[data-seg]` click).
     fn prefs_choose(self: &Rc<Self>, key: &str, i: i32) {
         let pick = |opts: &[&'static str]| usize::try_from(i).ok().and_then(|i| opts.get(i).copied());
-        // Picking one of them here is a choice against Smooth's: stop following it, keeping what it
-        // looked like so that only the picked one changes.
-        let look = crate::smooth::look(&self.settings.borrow());
-        if let Some(look) = look.filter(|_| matches!(key, "theme" | "accentMode" | "islandSize")) {
-            self.update_settings(|s| {
-                s.smooth_look = false;
-                s.theme = look.theme.into();
-                s.island_size = size_name(look.size).into();
-                match look.accent {
-                    Accent::Wallpaper => s.accent_mode = "wallpaper".into(),
-                    Accent::Windows => s.accent_mode = "windows".into(),
-                    Accent::Custom(c) => {
-                        s.accent_mode = "custom".into();
-                        s.accent = format!("#{c:06x}");
-                    }
-                }
-            });
-            self.toast(say!("Görünüm artık Smooth’u izlemiyor", "The look no longer follows Smooth"));
-        }
         match key {
             "theme" => {
                 let Some(v) = pick(&THEMES) else { return };
@@ -165,6 +190,34 @@ impl Ctx {
                 }
                 self.update_settings(|s| s.island_size = v.into());
             }
+            "glass" => {
+                let Some(v) = pick(&GLASS) else { return };
+                self.update_settings(|s| s.glass = v.into());
+            }
+            "transparency" => self.update_settings(|s| s.transparency = i.clamp(0, 100) as u8),
+            "distance" => self.update_settings(|s| s.distance = i.clamp(0, closed::DISTANCE_MAX.into()) as u8),
+            "clockDate" => {
+                let Some(v) = pick(&closed::DATES) else { return };
+                self.update_settings(|s| s.clock_date = v.into());
+            }
+            "batteryNumber" => {
+                let Some(v) = pick(&closed::BATTERY_NUMBERS) else { return };
+                self.update_settings(|s| s.battery_number = v.into());
+            }
+            "shadows" => self.update_settings(|s| s.shadows = i.clamp(0, 100) as u8),
+            "corners" => self.update_settings(|s| s.corners = i.clamp(0, 100) as u8),
+            "border" => {
+                let Some(v) = pick(&BORDERS) else { return };
+                self.update_settings(|s| s.border = v.into());
+            }
+            "motionStyle" => {
+                let Some(v) = pick(&STYLES) else { return };
+                self.update_settings(|s| s.motion_style = v.into());
+            }
+            "motionSpeed" => {
+                let Some(v) = pick(&SPEEDS) else { return };
+                self.update_settings(|s| s.motion_speed = v.into());
+            }
             "position" => {
                 let Some(v) = pick(&POSITIONS) else { return };
                 if self.settings.borrow().position != v {
@@ -177,15 +230,20 @@ impl Ctx {
                 self.update_settings(|s| s.language = v.into());
                 self.language_changed();
             }
-            "accentMode" => {
-                let Some(v) = pick(&ACCENTS) else { return };
-                self.update_settings(|s| s.accent_mode = v.into());
-                if v == "custom" {
-                    self.prefs_pick_accent();
-                } else if v == "wallpaper" {
+            "accent" => match i {
+                0 => self.update_settings(|s| s.accent_mode = "windows".into()),
+                1 => {
+                    self.update_settings(|s| s.accent_mode = "wallpaper".into());
                     crate::wall_picked(self);
                 }
-            }
+                _ => {
+                    let Some(&c) = usize::try_from(i - 2).ok().and_then(|i| look::ACCENTS.get(i)) else { return };
+                    self.update_settings(|s| {
+                        s.accent = hex(c);
+                        s.accent_mode = "custom".into();
+                    });
+                }
+            },
             _ => return,
         }
         if let Some(ui) = self.ui.upgrade() {
@@ -197,6 +255,7 @@ impl Ctx {
     /// they open, so only the home tiles and what is on show now need it.
     fn language_changed(&self) {
         set_language(&self.settings.borrow());
+        self.retick();
         let Some(ui) = self.ui.upgrade() else { return };
         ui.global::<Lang>().set_en(lang::english());
         ui.set_view_title(say!("Ayarlar", "Settings").into());
@@ -236,8 +295,6 @@ impl Ctx {
             "hideFullscreen" => self.apply_fullscreen(),
             // main.js store:set -> updater.schedule(settings.autoUpdate !== false).
             "autoUpdate" => self.update_schedule(v),
-            // Ctrl+Alt+M is registered only while its switch is on (crate::keys).
-            "quickNoteKey" | "commandKey" => self.hotkeys_sync(),
             // The home grid's weather card / pinned media column: rebuilt for the way back.
             "weather" | "mediaPin" if ui.get_mounted() => self.load_grid(&ui),
             _ => {}
@@ -261,7 +318,7 @@ impl Ctx {
         self.toast(say!("Düzen sıfırlandı", "Layout reset"));
     }
 
-    /// "Özel": the Windows colour dialog, starting from the stored custom colour (`#acc.click()`).
+    /// "Kendi rengin": the Windows colour dialog, starting from the stored colour (`#acc.click()`).
     fn prefs_pick_accent(&self) {
         if self.choosing.get() {
             return;
@@ -283,7 +340,7 @@ impl Ctx {
         self.choosing.set(false);
         if let Some(rgb) = r {
             self.update_settings(|s| {
-                s.accent = format!("#{rgb:06x}");
+                s.accent = hex(rgb);
                 s.accent_mode = "custom".into();
             });
             if let Some(ui) = self.ui.upgrade() {
@@ -292,6 +349,44 @@ impl Ctx {
         }
         // The cursor is probably where the dialog was: give it time to come back.
         self.keep_open();
+    }
+
+    /// The font list opens (it is only kept while it is on show) or closes. Read on a thread of its
+    /// own: the first time Windows opens every font file for it, which took most of a second.
+    fn prefs_font_list(&self, open: bool) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        let g = ui.global::<Prefs>();
+        g.set_font_list_open(open);
+        if !open {
+            return g.set_fonts(ModelRc::default());
+        }
+        let read = || {
+            let all = adacik_win::font_families();
+            // Err only when the event loop is gone; nothing to show then.
+            let _ = slint::invoke_from_event_loop(move || with_ctx(|ctx| ctx.prefs_fonts(all)));
+        };
+        if let Err(e) = std::thread::Builder::new().name("adacik-fonts".into()).spawn(read) {
+            eprintln!("adacik: font list not read ({e})");
+        }
+    }
+
+    fn prefs_fonts(&self, all: Vec<String>) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        let g = ui.global::<Prefs>();
+        if !g.get_font_list_open() {
+            return;
+        }
+        // "" is Windows' own, the newer cut of Segoe UI.
+        let names = all.iter().filter(|f| !f.starts_with("Segoe UI")).map(SharedString::from);
+        let all: Vec<SharedString> = std::iter::once(SharedString::new()).chain(names).collect();
+        g.set_fonts(ModelRc::new(VecModel::from(all)));
+    }
+
+    fn prefs_pick_font(&self, font: &str) {
+        self.update_settings(|s| s.font = font.into());
+        if let Some(ui) = self.ui.upgrade() {
+            self.prefs_paint(&ui);
+        }
     }
 
     /// The panel stays open for KEEP_OPEN even if the cursor is elsewhere, then closes unless the
@@ -329,6 +424,15 @@ pub(crate) fn wire(ctx: &Rc<Ctx>, ui: &Island) {
     let c = ctx.clone();
     g.on_toggle(move |k: SharedString| c.prefs_toggle(&k));
     let c = ctx.clone();
+    g.on_rest_words(move |t: SharedString| c.rest_words(&t));
+    g.set_accents(ModelRc::new(VecModel::from(look::ACCENTS.map(colour).to_vec())));
+    let c = ctx.clone();
+    g.on_own_accent_pick(move || c.prefs_pick_accent());
+    let c = ctx.clone();
+    g.on_font_list(move |open| c.prefs_font_list(open));
+    let c = ctx.clone();
+    g.on_font_pick(move |f| c.prefs_pick_font(&f));
+    let c = ctx.clone();
     g.on_reset_layout(move || c.prefs_reset_layout());
     // `#sc`: everything but the pinned entries.
     let c = ctx.clone();
@@ -347,6 +451,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn accent_marks_what_is_in_use() {
+        let of = |mode: &str, c: &str| {
+            accent_index(&Settings { accent_mode: mode.into(), accent: c.into(), ..Settings::default() })
+        };
+        assert_eq!((of("windows", "#f08a24"), of("wallpaper", "#f08a24"), of("odd", "")), (0, 1, 0));
+        assert_eq!((of("custom", "#f08a24"), of("custom", "#FB7185"), of("custom", "#123456")), (2, 9, -1));
+    }
+
+    #[test]
     fn segment_index() {
         assert_eq!(index(&THEMES, "dark"), 1);
         assert_eq!(index(&POSITIONS, "right"), 2);
@@ -359,14 +472,14 @@ mod tests {
         for k in [
             "hoverOpen", "alwaysShow", "privacy", "progress", "btInfo", "copyNote", "smartCopy", "shotIsland",
             "weather", "onTop", "mini", "lyrics", "bass", "login", "hideFullscreen", "notifs", "dndWin",
-            "osd", "mediaPin", "autoUpdate", "timerPill", "quickNoteKey", "commandKey", "smoothLook", "smoothDnd", "smoothOsd",
+            "osd", "mediaPin", "autoUpdate", "timerPill", "smoothDnd", "smoothOsd",
             "smoothNotifs", "smoothShots",
         ] {
             let f = flag(&mut s, k).unwrap_or_else(|| panic!("{k}"));
             *f = !*f;
         }
-        // Flipped from the defaults (app.js `!== false` / `!!`): the two false-by-default ones on.
-        assert!(s.lyrics && s.login && !s.hover_open && !s.timer_pill && !s.bass && !s.quick_note_key && !s.command_key);
+        // Flipped from the defaults (app.js `!== false` / `!!`): the false-by-default ones on.
+        assert!(s.lyrics && s.login && s.bass && !s.hover_open && !s.timer_pill);
         assert!(flag(&mut s, "dnd").is_none());
     }
 }

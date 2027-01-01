@@ -46,6 +46,34 @@ pub fn parse(v: &str, today: i64, sel: i64, now: i64) -> Option<Entry> {
     })
 }
 
+/// The day a text names and nothing else, whatever its ending: "1 mayıs", "cumaya", "yılbaşına".
+pub fn day(v: &str, today: i64) -> Option<i64> {
+    let words: Vec<&str> = v.split_whitespace().collect();
+    let (_, keys) = said(&words);
+    let mut keys: Vec<String> = keys.into_iter().filter(|k| !k.is_empty()).collect();
+    let last = keys.last_mut()?;
+    let new_year = |k: &[String]| {
+        let k: Vec<&str> = k.iter().map(String::as_str).collect();
+        matches!(k[..], ["yilbasi"] | ["yilbasina"] | ["yeni", "yil"] | ["yeni", "yila"] | ["new", "year"] | ["new", "years"])
+            .then(|| days_from_civil(civil_from_days(today).0 + 1, 1, 1))
+    };
+    for end in ["", "ya", "ye", "a", "e"] {
+        if let Some(s) = last.strip_suffix(end) {
+            let s = s.trim_end_matches('\'');
+            // "ocağa", "aralığa"
+            let s = s.strip_suffix('g').map_or_else(|| s.to_string(), |s| format!("{s}k"));
+            if WEEKDAYS.contains(&s.as_str()) || MONTHS.contains(&s.as_str()) || s == "yarin" || s.bytes().all(|b| b.is_ascii_digit()) {
+                *last = s;
+                break;
+            }
+        }
+    }
+    if last == "gunu" {
+        keys.pop();
+    }
+    new_year(&keys).or_else(|| date(&keys, today, true).filter(|(n, _)| *n == keys.len()).map(|d| d.1))
+}
+
 fn time_text(t: Option<(i64, i64)>) -> String {
     t.map_or_else(|| ALL_DAY.into(), |(h, m)| format!("{h:02}:{m:02}"))
 }

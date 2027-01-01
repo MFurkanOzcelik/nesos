@@ -13,7 +13,7 @@ use adacik_core::event::{Lyrics, MediaCommand};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::{Ctx, Island, Lyr, Media, with_ctx};
-use adacik_core::say;
+use adacik_core::{closed, say};
 
 /// If no timeline report follows a track change, the lyrics are asked for without a duration
 /// after this long (the report normally comes right after the track info).
@@ -39,6 +39,9 @@ pub(crate) fn lyric_idx(lines: &[(f64, String)], plain: bool, p: f64) -> i32 {
     k
 }
 
+/// The media pill's edge is about this many pixels long.
+const OUTLINE_STEPS: f64 = 500.0;
+
 /// Start and end (seconds) of line `k`: the next line's start, or 6 s for the last one.
 fn line_span(lines: &[(f64, String)], k: usize) -> (f64, f64) {
     let s = lines[k].0;
@@ -52,6 +55,9 @@ pub(crate) struct LyrState {
     dur: f64,
     at: Option<Instant>,
     playing: bool,
+    /// Where the bar is held (s) while it is dragged: shown instead of the position, which goes on
+    /// underneath.
+    hold: Option<f64>,
     /// `M.key` (`title|artist`) and its lyrics.
     key: String,
     lines: Vec<(f64, String)>,
@@ -67,6 +73,11 @@ impl LyrState {
         let run = if self.playing { self.at.map_or(0.0, |a| a.elapsed().as_secs_f64()) } else { 0.0 };
         let max = if self.dur > 0.0 { self.dur } else { 1e9 };
         (self.pos + run).clamp(0.0, max)
+    }
+
+    /// The bar is being dragged.
+    pub(crate) fn held(&self) -> bool {
+        self.hold.is_some()
     }
 
     fn anchor(&mut self) {
@@ -109,6 +120,7 @@ impl Ctx {
             l.pos = 0.0;
             l.dur = 0.0;
             l.at = Some(Instant::now());
+            l.hold = None;
             l.pending = false;
             l.fetch_timer.stop();
         }
@@ -194,6 +206,7 @@ impl Ctx {
     }
 
     pub(crate) fn lyr_leave(&self, ui: &Island) {
+        self.lyr.borrow_mut().hold = None;
         let g = ui.global::<Lyr>();
         g.set_lines(ModelRc::default());
         g.set_cur(-1);
@@ -203,7 +216,7 @@ impl Ctx {
     pub(crate) fn lyr_frame(&self) {
         let Some(ui) = self.ui.upgrade() else { return };
         let l = self.lyr.borrow();
-        let p = l.mpos();
+        let p = l.hold.unwrap_or_else(|| l.mpos());
         let k = lyric_idx(&l.lines, l.plain, p);
         let fill = |shift: f64, scale: f64| {
             let (s, e) = line_span(&l.lines, k as usize);
@@ -218,6 +231,7 @@ impl Ctx {
             m.set_line(SharedString::new());
             m.set_line_prog(0.0);
         }
+        m.set_outline(self.song_outline(if l.dur > 0.0 { p / l.dur } else { 0.0 }).into());
         if !self.lyr_page_shown(&ui) {
             return;
         }
@@ -227,6 +241,44 @@ impl Ctx {
         g.set_frac(if l.dur > 0.0 { (p / l.dur) as f32 } else { 0.0 });
         g.set_cur(k);
         g.set_p(if k >= 0 { fill(0.0, 1.0) as f32 } else { 0.0 });
+    }
+
+    /// How much of the closed pill's edge the song has filled. In steps of about a pixel, so a
+    /// frame that would look the same repaints nothing.
+    fn song_outline(&self, frac: f64) -> String {
+        let (c, s) = (self.closed.borrow(), self.settings.borrow());
+        let mode = closed::mode(&c, &s);
+        if !s.song_line || mode != closed::Mode::Mini {
+            return String::new();
+        }
+        let (w, h) = closed::size(&c, &s, self.near.get());
+        let capsule = closed::is_capsule(&s);
+        // As the markup rounds the shell (closed-rr).
+        let r = closed::radius(mode, &s).min(if capsule { h / 2.0 } else { h }) * s.corners.min(100) as f32 / 100.0;
+        closed::outline(w, h, r, capsule, ((frac * OUTLINE_STEPS).round() / OUTLINE_STEPS) as f32)
+    }
+
+    /// The bar is grabbed (`start`) or moved. A song that changes under the pointer lets go of it,
+    /// so the rest of that drag does nothing.
+    fn lyr_drag(&self, frac: f64, start: bool) {
+        {
+            let mut l = self.lyr.borrow_mut();
+            if l.dur <= 0.0 || (!start && l.hold.is_none()) {
+                return;
+            }
+            l.hold = Some(frac.clamp(0.0, 1.0) * l.dur);
+        }
+        self.lyr_frame();
+    }
+
+    /// The bar is let go: the song moves there, once. Not while the next song is on its way in
+    /// (the session is at that one already, the page still shows the last).
+    fn lyr_drop(&self) {
+        let hold = self.lyr.borrow_mut().hold.take();
+        match hold {
+            Some(s) if self.pending.borrow().is_none() => self.lyr_seek_to(s),
+            _ => self.lyr_frame(),
+        }
     }
 
     /// `mseek(s)`.
@@ -281,10 +333,23 @@ pub(crate) fn wire(ctx: &Rc<Ctx>, ui: &Island) {
     let c = ctx.clone();
     g.on_toggle(move || c.lyr_toggle());
     let c = ctx.clone();
-    g.on_seek(move |f| {
-        let dur = c.lyr.borrow().dur;
+    g.on_drag(move |f, start| c.lyr_drag(f as f64, start));
+    let c = ctx.clone();
+    g.on_drop(move || {
+        c.lyr_drop();
+        c.closes_if_left();
+    });
+    let c = ctx.clone();
+    g.on_cancel(move || {
+        c.lyr.borrow_mut().hold = None;
+        c.lyr_frame();
+        c.closes_if_left();
+    });
+    let c = ctx.clone();
+    g.on_step(move |by| {
+        let (p, dur) = { let l = c.lyr.borrow(); (l.mpos(), l.dur) };
         if dur > 0.0 {
-            c.lyr_seek_to((f as f64).clamp(0.0, 1.0) * dur);
+            c.lyr_seek_to((p + by as f64).clamp(0.0, dur));
         }
     });
     let c = ctx.clone();

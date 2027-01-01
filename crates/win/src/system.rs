@@ -60,6 +60,11 @@ pub struct LocalTime {
     pub minute: u8,
     pub second: u8,
     pub millis: u16,
+    pub day: u8,
+    /// 1..=12
+    pub month: u8,
+    /// 0..=6 from Sunday
+    pub weekday: u8,
 }
 
 pub fn local_time() -> LocalTime {
@@ -74,6 +79,9 @@ pub fn local_time() -> LocalTime {
         minute: t.wMinute as u8,
         second: t.wSecond as u8,
         millis: t.wMilliseconds,
+        day: t.wDay as u8,
+        month: t.wMonth as u8,
+        weekday: t.wDayOfWeek as u8,
     }
 }
 

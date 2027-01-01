@@ -69,7 +69,7 @@ pub use calendar::{Appointment, read_appointments};
 #[cfg(windows)]
 pub use capture::{ShotOut, TextOut, read_text, shoot};
 #[cfg(windows)]
-pub use clip::{ClipControl, spawn_clip_watch};
+pub use clip::{ClipControl, process_path, spawn_clip_watch};
 #[cfg(windows)]
 pub use ocr::read_file_text;
 #[cfg(windows)]
@@ -110,11 +110,11 @@ pub use smooth::{smooth_config, smooth_running, watch_smooth};
 #[cfg(windows)]
 pub use sound::chime;
 #[cfg(windows)]
-pub use sysinfo::{cpu_times, logical_cpus, memory, net_bytes, processes, system_disk, uptime_s};
+pub use sysinfo::{cpu_times, drives, logical_cpus, memory, net_bytes, processes, uptime_s};
 #[cfg(windows)]
 pub use transfers::{TransferWatch, spawn_transfer_watch};
 #[cfg(windows)]
-pub use startup::{choose_color, login_item, repair_login_item, set_login_item};
+pub use startup::{choose_color, font_families, login_item, repair_login_item, set_login_item};
 #[cfg(windows)]
 pub use system::{LocalTime, local_stamp, local_time, power_status, spawn_system_watch};
 

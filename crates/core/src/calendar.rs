@@ -334,6 +334,47 @@ pub fn key_days(k: &str) -> Option<i64> {
     ((1..=12).contains(&m) && (1..=31).contains(&d)).then(|| days_from_civil(y, m, d))
 }
 
+/// Video calls an event can be joined at, by the host of their address. Only these open from a
+/// button: an invitation comes from whoever sent it.
+const CALLS: &[(&str, &str)] = &[
+    ("meet.google.com", "Google Meet"),
+    ("zoom.us", "Zoom"),
+    ("teams.microsoft.com", "Teams"),
+    ("teams.live.com", "Teams"),
+    ("webex.com", "Webex"),
+    ("whereby.com", "Whereby"),
+    ("meet.jit.si", "Jitsi"),
+];
+
+/// The first video call address in a text and the service it belongs to.
+pub fn call(text: &str) -> Option<(&str, &'static str)> {
+    text.match_indices("https://").find_map(|(i, scheme)| {
+        let end = text[i..].find(|c: char| c.is_whitespace() || "\"'<>\\)]".contains(c)).map_or(text.len(), |n| i + n);
+        let link = text[i..end].trim_end_matches(['.', ',', ';']);
+        // A port or a user name before the host leaves it unknown.
+        let host = link.get(scheme.len()..)?.split(['/', '?', '#']).next()?.to_ascii_lowercase();
+        let of = |h: &str| host == h || host.strip_suffix(h).is_some_and(|sub| sub.ends_with('.'));
+        CALLS.iter().find(|c| of(c.0)).map(|c| (link, c.1))
+    })
+}
+
+/// The place of an event with the call address found elsewhere in it: kept in the place, where
+/// 1.3.0 reads over it.
+pub fn with_call(loc: &str, text: &str) -> String {
+    match call(text) {
+        Some((link, _)) if call(loc).is_none() => format!("{loc} {link}").trim().to_string(),
+        _ => loc.to_string(),
+    }
+}
+
+/// The place as it is shown: a call by its service's name instead of its address.
+pub fn place(loc: &str) -> String {
+    let Some((link, service)) = call(loc) else { return loc.to_string() };
+    let rest = loc.replacen(link, " ", 1);
+    let rest = rest.trim_matches(|c: char| c.is_whitespace() || ",;:-".contains(c));
+    if rest.is_empty() { service.into() } else { format!("{rest} · {service}") }
+}
+
 /// Something to remind about: a timed synced event, or a timed local one.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Reminder {
@@ -397,6 +438,21 @@ pub fn reminders_due(items: &[Reminder], remind_min: i64, now: i64) -> (Vec<&Rem
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn calls_and_places() {
+        let meet = "https://meet.google.com/abc-defg-hij";
+        assert_eq!(call(&format!("Katıl: {meet}.\nGündem")), Some((meet, "Google Meet")));
+        assert_eq!(call("<a href=\"https://us02web.zoom.us/j/1?pwd=x\">Zoom</a>"), Some(("https://us02web.zoom.us/j/1?pwd=x", "Zoom")));
+        for no in ["", "Oda 3", "http://zoom.us/j/1", "https://notzoom.us/j/1", "https://zoom.us.example.com/", "https://zoom.us:x@example.com/", "https://example.com/?https"] {
+            assert_eq!(call(no), None, "{no}");
+        }
+        assert_eq!(with_call("Oda 3", &format!("bkz {meet}")), format!("Oda 3 {meet}"));
+        assert_eq!(with_call("", meet), meet);
+        assert_eq!(with_call(meet, "https://zoom.us/j/1"), meet);
+        assert_eq!(place(&format!("Oda 3, {meet}")), "Oda 3 · Google Meet");
+        assert_eq!((place(meet).as_str(), place("Oda 3").as_str()), ("Google Meet", "Oda 3"));
+    }
 
     #[test]
     fn cache_round_trip() {

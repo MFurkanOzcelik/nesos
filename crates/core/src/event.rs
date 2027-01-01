@@ -78,6 +78,8 @@ pub enum Event {
     Clip { copied: crate::clips::Copied, by_smooth: bool },
     /// Clipboard history thumbnails by image hash (asked for when the page opens).
     ClipThumbs(Vec<(String, Pixels)>),
+    /// The picture the clipboard page shows large, by image hash.
+    ClipPicture(String, Pixels),
     /// Quick launch icons by icon source (path, `shell:AppsFolder\..` or web link), asked for
     /// when the page opens, drawn 1:1 (made at the tiles' physical size). Sources without an icon
     /// are left out. `names`: Start menu display names by source (`shell:AppsFolder` entries).
